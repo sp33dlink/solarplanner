@@ -28,7 +28,7 @@ function defaultState() {
     modules: [],
     obstacleDefaults: { height: 1.5, treeHeight: 8, crownRadius: 2.5 },
     obstacles: [],
-    view: { showSun: false, month: 5, hour: 12, shadows: true, heatmap: true, allYear: true, allDay: false },
+    view: { showSun: false, month: 5, hour: 12, shadows: false, heatmap: true, allYear: true, allDay: false },
   };
 }
 const state = defaultState();
@@ -687,10 +687,12 @@ function applyView() {
   sunviz.setLatitude(state.site.lat);
   sunviz.setVisible(v.showSun);
   sunviz.setTime(v.month, v.hour);
+  // Schatten und Heatmap schließen sich aus (Umschalter im Sonne-Panel)
+  v.shadows = !v.heatmap;
   if (appliedShadows !== v.shadows) {
     appliedShadows = v.shadows;
-    renderer.shadowMap.enabled = !!v.shadows;
-    sunviz.setShadows(!!v.shadows);
+    renderer.shadowMap.enabled = v.shadows;
+    sunviz.setShadows(v.shadows);
     scene.traverse((o) => {
       const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
       for (const m of mats) m.needsUpdate = true;
@@ -1381,8 +1383,9 @@ function buildDemo() {
   if (best) {
     for (const m of fillFace(best, state.moduleType, state.moduleDefaults) || []) state.modules.push({ id: uid('m'), ...m });
   }
-  // Hoher Baum südwestlich vor dem Haus: verschattet nachmittags und im Winterhalbjahr einen Teil der Module
-  const tree = { id: uid('o'), type: 'tree', x: -9, z: 9, base: 0, height: 13, crownRadius: 3.5 };
+  // Hoher Baum südwestlich neben dem Giebel: verschattet nachmittags einen Teil der Module (ca. 16 % Verlust)
+  const tree = { id: uid('o'), type: 'tree', x: -10, z: 5.5, base: 0, height: 14, crownRadius: 3.5 };
+  state.view.hour = 15; // Beispiel startet nachmittags, damit der Baumschatten auf den Modulen sichtbar ist
   state.obstacles.push(tree);
   rebuildObstacleObj(tree.id);
 }

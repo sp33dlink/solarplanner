@@ -29,7 +29,7 @@ Dann http://localhost:8080 öffnen. Ein Server ist nötig, weil die Ertragsrechn
 6. **Sonne & Liveertrag** (schwebendes Panel oben rechts):
    - Ganz oben die Momentanleistung der Anlage zur eingestellten Zeit bei **wolkenlosem Himmel** (21. des Monats, mit Verschattung).
    - Darunter der „Sonnentag“ (Tagesertrag bei klarem Himmel) und der „Ø-Tag“ (mittlerer Tagesertrag laut Klimadaten, inkl. Bewölkung).
-   - Sonnenbahnen (startet ausgeschaltet), Schatten und Heatmap ein/aus.
+   - Sonnenbahnen ein/aus (startet ausgeschaltet) und der Umschalter **Schatten | Heatmap**: entweder echte Schatten oder die Heatmap.
    - Monat und Uhrzeit, „Tag abspielen“. Im Heatmap-Modus hat jede Zeile vorne einen Haken: „ganzes Jahr“ und „ganzer Tag“ kumulieren die Heatmap und blenden den Slider aus. Der Liveertrag zeigt dann passend:
      - Monat + Uhrzeit: Leistung.
      - Monat + ganzer Tag: Sonnentag in kWh.
@@ -57,6 +57,7 @@ Nach jedem Loslassen der Maus bzw. jeder Änderung wird der Ertrag pro Monat neu
 - Ziehen verschiebt die Ansicht.
 - Strg/Cmd+Ziehen oder rechte Maustaste dreht und neigt.
 - Das Mausrad zoomt.
+- Die Griffe ‹ › am linken und rechten Rand der 3D-Ansicht klappen die Seitenleisten ein und aus (der Zustand bleibt gespeichert).
 - Ein Modul, Dach oder Baum ziehen verschiebt das Objekt.
 - Shift+Klick wählt mehrere aus, Shift+Ziehen wählt per Rechteck aus. Entf löscht, R wechselt Hoch/Quer, die Pfeiltasten verschieben, Strg/Cmd+Z macht rückgängig.
 

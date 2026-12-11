@@ -673,3 +673,8 @@ Grund: Ohne diese Schwellen färbte die tiefe Morgen- und Abendsonne nahezu den 
 ## Änderungen v13.1 – Kamera
 - Strg/Cmd während einer Kamerabewegung drücken/loslassen wechselt sofort zwischen Verschieben und Drehen: `switchCameraDrag` setzt die OrbitControls-Bewegung mit künstlichem `pointerup`/`pointerdown` an der letzten Zeigerposition neu an (`camSwitching` hält diese Ereignisse von der App-Auswahl fern).
 - `controls.zoomSpeed = 2` (Mausrad/Trackpad doppelt so schnell).
+
+## Änderungen v13.2 – Bedienung & Beispiel
+- Sonne-Panel: „Schatten“ und „Heatmap“ sind ein Umschalter (`seg`). `applyView` leitet `view.shadows = !view.heatmap` ab; schaltet sich die Heatmap mangels Zeitraum ab, kommen die Schatten zurück.
+- Seitenleisten: Griffe `.side-toggle` am Rand von `#viewport` setzen `#app.left-collapsed` / `.right-collapsed`; gespeichert unter `localStorage['solarplanner.ui']`. Der Renderer passt sich über den vorhandenen `ResizeObserver` an.
+- Beispielprojekt: Baum (14 m, Krone r 3,5 m) südwestlich neben dem Giebel bei (−10, 5,5), ca. 16 % Verschattungsverlust; das Beispiel startet um 15:00, damit der Schatten auf den Modulen zu sehen ist.

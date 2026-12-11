@@ -410,10 +410,10 @@ export function initUI(app) {
       refreshers.push(s => { input.checked = !!read(s); });
       return el('label', { class: 'sp-switch' }, input, el('i'), el('span', { text: label }));
     };
-    b.append(el('div', { class: 'sp-switches' },
-      sw('Sonne', s => s.view.showSun, uv('showSun')),
-      sw('Schatten', s => s.view.shadows, uv('shadows')),
-      sw('Heatmap', s => s.view.heatmap, v => { setLegend(get(), v); app.updateView({ heatmap: v }); })));
+    // Schatten oder Heatmap: Umschalter wie bei der Dachform
+    const view = seg([['shadows', 'Schatten'], ['heatmap', 'Heatmap']], s => s.view.heatmap ? 'heatmap' : 'shadows',
+      v => { const heat = v === 'heatmap'; setLegend(get(), heat); app.updateView({ heatmap: heat }); }, 'sp-seg');
+    b.append(el('div', { class: 'sp-switches' }, sw('Sonne', s => s.view.showSun, uv('showSun')), view.wrap));
     // Zeilen Monat/Uhrzeit: vorne der Wert, bei Heatmap davor ein Haken (ganzes Jahr / ganzer Tag)
     const effYear = s => !!s.view.heatmap && s.view.allYear !== false;
     const effDay = s => !!s.view.heatmap && !!s.view.allDay;
@@ -454,6 +454,33 @@ export function initUI(app) {
     b.append(legend, el('div', { class: 'sp-note', text: 'Sonnenbahnen (21. des Monats)' }));
   }
   function setPlayText() { playBtn.textContent = playing ? 'Stopp' : 'Tag abspielen'; playBtn.classList.toggle('active', playing); }
+
+  // ---------- Seitenleisten ein-/ausklappen (Griffe am Rand des Viewports, Zustand bleibt gespeichert) ----------
+  {
+    const KEY = 'solarplanner.ui';
+    let ui = {};
+    try { ui = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { ui = {}; }
+    const appEl = $('#app');
+    const handle = (side) => {
+      const cls = side + '-collapsed';
+      const b = el('button', { type: 'button', class: 'side-toggle ' + side });
+      const sync = () => {
+        const off = appEl.classList.contains(cls);
+        b.textContent = (side === 'left') === off ? '›' : '‹';
+        b.title = (off ? 'Seitenleiste einblenden' : 'Seitenleiste ausblenden');
+      };
+      b.addEventListener('click', () => {
+        appEl.classList.toggle(cls);
+        ui[side + 'Collapsed'] = appEl.classList.contains(cls);
+        try { localStorage.setItem(KEY, JSON.stringify(ui)); } catch (e) { /* egal */ }
+        sync();
+      });
+      appEl.classList.toggle(cls, !!ui[side + 'Collapsed']);
+      sync();
+      $('#viewport').append(b);
+    };
+    handle('left'); handle('right');
+  }
 
   // ---------- Topbar ----------
   $('#btn-new').addEventListener('click', async () => { if (await confirmDialog('Dächer, Module und Bäume werden entfernt. Speichere vorher als JSON, wenn du das Projekt behalten willst.', { title: 'Neues Projekt beginnen?', okLabel: 'Verwerfen', danger: true })) app.newProject(); });
