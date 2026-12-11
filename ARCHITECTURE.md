@@ -669,3 +669,7 @@ Grund: Ohne diese Schwellen färbte die tiefe Morgen- und Abendsonne nahezu den 
 - Diagnose in der Konsole: `__fanQ` (aktuelle q) und `__fanLog` (letzte 60 Bilder mit Anlass, Modus, q, ms).
 - Gemessen (Demo-Projekt): Uhrzeit ziehen bei „ganzes Jahr“ Median ≈ 80 ms bei q ≈ 3,5–4,1; Verfeinerung 0,3–0,6 s; Änderungen bei „ganzes Jahr + ganzer Tag“ pendeln sich bei ≈ 300 ms ein (q ≈ 2,4).
 
+
+## Änderungen v13.1 – Kamera
+- Strg/Cmd während einer Kamerabewegung drücken/loslassen wechselt sofort zwischen Verschieben und Drehen: `switchCameraDrag` setzt die OrbitControls-Bewegung mit künstlichem `pointerup`/`pointerdown` an der letzten Zeigerposition neu an (`camSwitching` hält diese Ereignisse von der App-Auswahl fern).
+- `controls.zoomSpeed = 2` (Mausrad/Trackpad doppelt so schnell).

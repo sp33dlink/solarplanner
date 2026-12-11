@@ -83,6 +83,7 @@ controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGH
 controls.screenSpacePanning = false;
 controls.maxPolarAngle = Math.PI / 2 - 0.02;
 controls.enableDamping = false;
+controls.zoomSpeed = 2; // Mausrad/Trackpad: Standard war zu träge
 controls.target.set(0, 2, 0);
 
 scene.add(new THREE.HemisphereLight(0xdfeeff, 0x6b7a5a, 0.75));
@@ -1021,6 +1022,7 @@ function applyObstacleMove(startObs, dx, dz) {
 }
 
 function onPointerDown(e) {
+  if (camSwitching) return; // künstliches Ereignis beim Umschalten Verschieben/Drehen
   if (e.button !== 0) return;
   const ctrl = e.ctrlKey || e.metaKey;
   down = { x: e.clientX, y: e.clientY, moved: false, ctrl };
@@ -1147,6 +1149,7 @@ function updateHover(e) {
 }
 
 function onPointerMove(e) {
+  lastPointer = e;
   updateHover(e);
   if (down && !down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 5) down.moved = true;
   if (drag && down && down.moved) {
@@ -1253,6 +1256,25 @@ function moveSelection(dx, dz) {
   } else return;
   changed();
 }
+
+// Strg/Cmd während einer Kamerabewegung drücken oder loslassen: sofort zwischen Verschieben und Drehen wechseln.
+// OrbitControls legt die Art nur beim Drücken der Maustaste fest – darum die Bewegung künstlich neu ansetzen.
+let lastPointer = null, camSwitching = false;
+function switchCameraDrag(e) {
+  const mod = e.ctrlKey || e.metaKey;
+  if (!down || drag || !controls.enabled || mod === !!down.ctrl || !lastPointer || !(lastPointer.buttons & 1)) return;
+  const p = lastPointer;
+  const init = { pointerId: p.pointerId, pointerType: p.pointerType, isPrimary: true, clientX: p.clientX, clientY: p.clientY,
+    screenX: p.screenX, screenY: p.screenY, button: 0, buttons: 1, ctrlKey: mod, metaKey: false, shiftKey: false, bubbles: false };
+  camSwitching = true;
+  try {
+    canvas.dispatchEvent(new PointerEvent('pointerup', { ...init, buttons: 0 }));
+    canvas.dispatchEvent(new PointerEvent('pointerdown', init));
+  } finally { camSwitching = false; }
+  down.ctrl = mod;
+}
+window.addEventListener('keydown', (e) => { if (e.key === 'Control' || e.key === 'Meta') switchCameraDrag(e); });
+window.addEventListener('keyup', (e) => { if (e.key === 'Control' || e.key === 'Meta') switchCameraDrag(e); });
 
 window.addEventListener('keydown', (e) => {
   const t = e.target;
