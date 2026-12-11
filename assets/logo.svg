@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+  <title>Solarplaner 3D</title>
+  <rect width="120" height="120" rx="26" fill="#0f1b2d"/>
+  <path d="M14 84 Q60 8 106 84" fill="none" stroke="#ffc928" stroke-width="3" stroke-dasharray="2 6" stroke-linecap="round"/>
+  <circle cx="46" cy="49" r="10" fill="#ffd23f"/>
+  <polygon points="26,76 94,76 106,104 14,104" fill="#1f56b0" stroke="#9cc7ff" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M20 90 H100 M43 76 L37 104 M60 76 V104 M77 76 L83 104" stroke="#9cc7ff" stroke-width="1.6"/>
+</svg>

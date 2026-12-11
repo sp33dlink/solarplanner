@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solarplaner 3D</title>
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header id="topbar">
+  <div class="brand"><span class="brand-logo">☀</span> Solarplaner <b>3D</b></div>
+  <div class="top-actions">
+    <button id="btn-new" class="tb-btn" title="Neues Projekt">Neu</button>
+    <button id="btn-save" class="tb-btn" title="Projekt als JSON speichern">Speichern</button>
+    <button id="btn-load" class="tb-btn" title="Projekt laden">Laden</button>
+    <input id="file-load" type="file" accept=".json,application/json" hidden>
+    <span class="top-sep"></span>
+    <button id="btn-undo" class="tb-btn" title="Rückgängig (Strg+Z)">↶ Undo</button>
+    <button id="btn-redo" class="tb-btn" title="Wiederholen (Strg+Shift+Z)">↷ Redo</button>
+  </div>
+  <div id="busy" class="busy" hidden><span class="spinner"></span><span id="busy-text">Berechne…</span></div>
+</header>
+<main id="app">
+  <aside id="sidebar-left" class="sidebar"></aside>
+  <section id="viewport">
+    <div id="toolbar"></div>
+    <div id="hint"></div>
+  </section>
+  <aside id="sidebar-right" class="sidebar">
+    <div id="results"></div>
+    <div id="selection"></div>
+  </aside>
+</main>
+<div id="toast"></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
