@@ -4,6 +4,8 @@
 
 Webbasierter 3D-Planer für PV-Anlagen: Dach modellieren, Module setzen, Verschattung und Monatsertrag live berechnen.
 
+**Online ausprobieren:** https://sp33dlink.github.io/solarplanner/ (neuestes Release; Klimadaten dort über NASA POWER, weil der PVGIS-Proxy aus `serve.py` fehlt)
+
 ## Start
 
 ```bash
@@ -79,3 +81,7 @@ Nach jedem Loslassen der Maus bzw. jeder Änderung wird der Ertrag pro Monat neu
 - **Nicht modelliert**: Mismatch zwischen Modulen eines Strings, Schwachlichtverhalten, Wind. Bäume sind lichtundurchlässig.
 
 Architektur und Schnittstellen: siehe [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Lizenz
+
+GNU Affero General Public License v3.0, siehe [LICENSE](LICENSE).
