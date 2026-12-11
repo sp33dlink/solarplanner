@@ -1325,6 +1325,11 @@ function buildDemo() {
   if (best) {
     for (const m of fillFace(best, state.moduleType, state.moduleDefaults) || []) state.modules.push({ id: uid('m'), ...m });
   }
+  // Baum südöstlich vor dem Haus: verschattet morgens/im Winter einen Teil der Module
+  const od = state.obstacleDefaults;
+  const tree = { id: uid('o'), type: 'tree', x: 7, z: 10, base: 0, height: od.treeHeight, crownRadius: od.crownRadius };
+  state.obstacles.push(tree);
+  rebuildObstacleObj(tree.id);
 }
 
 function rotateRoof(id, deltaDeg) {
