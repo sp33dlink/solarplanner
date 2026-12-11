@@ -10,6 +10,7 @@ import { lossColorRGB, monthColorRGB, MONTHS, DAYS_IN_MONTH, climateProfile, ROS
 import { geocode, fetchClimate } from './climate.js';
 import { initUI } from './ui.js';
 import { ShadowFan } from './shadowfan.js';
+import { FAN_QUALITY_DEFAULT, FAN_QUALITY_MAX, fanQuality, dayHours } from './shadowfan-core.js';
 
 const DEG = Math.PI / 180;
 const ACCENT = 0x3fa9f5;
@@ -455,13 +456,11 @@ function ensureWorker() {
 // ---------------------------------------------------------------- Schattenfächer
 let fanGeo = null; // Cache: Occluder/Faces, bei bestätigter Geometrieänderung verworfen
 const MONTH_RGB = Array.from({ length: 12 }, (_, m) => monthColorRGB(m));
-const DAY_HOURS = Array.from({ length: 24 }, (_, i) => i + 0.5);
 /** Wirksame Kumulierung: die Haken „ganzes Jahr“/„ganzer Tag“ gelten nur im Heatmap-Modus. */
 function effView() {
   const v = state.view;
   return { allYear: !!v.heatmap && v.allYear !== false, allDay: !!v.heatmap && !!v.allDay };
 }
-let fanLast = 0, fanTimer = 0;
 function buildFanGeo() {
   const occluders = [];
   const faces = [];
@@ -476,27 +475,62 @@ function buildFanGeo() {
     occluders.push(moduleTriangles(p.pose));
     // Moduloberseite als Fächerfläche (feines Raster), damit der Schatten auf den Modulen sichtbar ist
     const n = p.pose.normal, h = 0.02; // halbe Moduldicke
-    faces.push({ poly: p.pose.corners.map((c) => [c[0] + n[0] * h, c[1] + n[1] * h, c[2] + n[2] * h]), normal: n, res: 0.08 });
+    faces.push({ poly: p.pose.corners.map((c) => [c[0] + n[0] * h, c[1] + n[1] * h, c[2] + n[2] * h]), normal: n, module: true });
   }
   return { occluders, faces };
 }
-function updateFan(fresh) {
+// Heatmap-Regelung: Die Qualität q (1 … 5, stufenlos) wird je Anlass und Modus so nachgeführt, dass ein
+// Heatmap-Bild etwa die Zielzeit braucht (Absenden bis fertig dargestellt):
+//   scrub – Slider ziehen / Tag abspielen: 100 ms, danach im Hintergrund in höchster Qualität nachrechnen
+//   edit  – Geometrie, Ort, Haken geändert: 300 ms, keine Nachberechnung
+const FAN_TARGET_MS = { scrub: 100, edit: 300 };
+const fanQ = {}; // `${anlass}|${modus}` → q
+const fanModeKey = (e) => (e.allYear ? 'Y' : 'M') + (e.allDay ? 'D' : 'H');
+function fanQualityFor(ctx, e) {
+  const k = ctx + '|' + fanModeKey(e);
+  if (!(k in fanQ)) fanQ[k] = ctx === 'scrub' ? 2 : FAN_QUALITY_DEFAULT;
+  return fanQ[k];
+}
+const fanLog = []; // letzte Heatmap-Zeiten zur Diagnose (window.__fanLog)
+function onFanTiming(payload, ms) {
+  fanLog.push({ ctx: payload.ctx, mode: payload.modeKey, q: Math.round(payload.quality * 100) / 100, ms: Math.round(ms) });
+  if (fanLog.length > 60) fanLog.shift();
+  if (!payload.ctx || payload.background) return;
+  const k = payload.ctx + '|' + payload.modeKey, q = fanQ[k];
+  if (q === undefined) return;
+  // Aufwand wächst etwa um den Faktor 5–10 je Stufe (log2 ≈ 2,5–3). Schritt im Log-Raum mit kleiner Verstärkung,
+  // weil die Zeit auch mit Uhrzeit/Schattenlänge schwankt und Ergebnisse einen Auftrag verzögert eintreffen.
+  const step = Math.max(-0.5, Math.min(0.5, 0.15 * Math.log2(FAN_TARGET_MS[payload.ctx] / Math.max(ms, 1))));
+  fanQ[k] = Math.max(1, Math.min(FAN_QUALITY_MAX, q + step));
+}
+let fanScrubbed = false; // seit dem letzten Loslassen mit reduzierter Qualität gerechnet
+/** ctx: 'edit' | 'scrub' | 'final' (Hintergrund, höchste Qualität). */
+function updateFan(fresh, ctx = 'edit') {
   if (!fan) return;
   try {
     if (fresh || !fanGeo) fanGeo = buildFanGeo();
     const e = effView();
+    const background = ctx === 'final';
+    const quality = background ? FAN_QUALITY_MAX : fanQualityFor(ctx, e);
+    if (ctx === 'scrub' && quality < FAN_QUALITY_MAX) fanScrubbed = true;
     fan.update({
+      quality, ctx, background, modeKey: fanModeKey(e),
       occluders: fanGeo.occluders, faces: fanGeo.faces, bounds: sceneBounds(), lat: state.site.lat, hour: state.view.hour, colors: MONTH_RGB,
       months: e.allYear ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] : [state.view.month],
-      hours: e.allDay ? DAY_HOURS : null, cumulative: e.allDay,
+      hours: e.allDay ? dayHours(fanQuality(quality).dt) : null, cumulative: e.allDay,
     });
   } catch (e) { console.warn('ShadowFan-Update fehlgeschlagen', e); }
 }
-function updateFanThrottled() {
-  if (!fan) return;
-  const now = performance.now();
-  if (now - fanLast >= 150) { fanLast = now; clearTimeout(fanTimer); fanTimer = 0; updateFan(false); }
-  else if (!fanTimer) fanTimer = setTimeout(() => { fanTimer = 0; fanLast = performance.now(); updateFan(false); }, 150 - (now - fanLast));
+/** Slider losgelassen / Abspielen gestoppt: in höchster Qualität im Hintergrund nachrechnen. */
+function fanScrubEnd() {
+  if (!fanScrubbed) return;
+  fanScrubbed = false;
+  updateFan(false, 'final');
+}
+if (fan) {
+  window.__fanQ = fanQ; window.__fanLog = fanLog; // zur Diagnose in der Konsole
+  fan.onTiming = onFanTiming;
+  fan.onRefining = (on) => U('fanRefining', on);
 }
 
 function runCompute() {
@@ -669,7 +703,7 @@ function tickPlay(now) {
   state.view.hour += dt * 2;
   if (state.view.hour > 22) state.view.hour = 4;
   sunviz.setTime(state.view.month, state.view.hour);
-  updateFanThrottled();
+  updateFan(false, 'scrub');
   requestInstantThrottled();
   if (now - lastUiRefresh > 100) { lastUiRefresh = now; U('refresh', state); }
 }
@@ -1325,9 +1359,8 @@ function buildDemo() {
   if (best) {
     for (const m of fillFace(best, state.moduleType, state.moduleDefaults) || []) state.modules.push({ id: uid('m'), ...m });
   }
-  // Baum südöstlich vor dem Haus: verschattet morgens/im Winter einen Teil der Module
-  const od = state.obstacleDefaults;
-  const tree = { id: uid('o'), type: 'tree', x: 7, z: 10, base: 0, height: od.treeHeight, crownRadius: od.crownRadius };
+  // Hoher Baum südwestlich vor dem Haus: verschattet nachmittags und im Winterhalbjahr einen Teil der Module
+  const tree = { id: uid('o'), type: 'tree', x: -9, z: 9, base: 0, height: 13, crownRadius: 3.5 };
   state.obstacles.push(tree);
   rebuildObstacleObj(tree.id);
 }
@@ -1403,7 +1436,7 @@ const app = {
     sunviz.setLatitude(state.site.lat);
     sunviz.setTime(state.view.month, state.view.hour);
     scheduleCompute(); scheduleSave();
-    updateFanThrottled();
+    updateFan(false);
     R();
   },
   searchPlace(q) { return geocode(q); },
@@ -1415,7 +1448,7 @@ const app = {
     scheduleCompute();
     sunviz.setLatitude(state.site.lat);
     sunviz.setTime(state.view.month, state.view.hour);
-    updateFanThrottled();
+    updateFan(false);
     scheduleSave(); R();
     return loadClimate();
   },
@@ -1561,7 +1594,7 @@ const app = {
     // Fächer nur neu rechnen, wenn sich etwas Wirksames ändert (im Tagesmodus ist die Uhrzeit egal, im Jahresmodus der Monat)
     const e = effView();
     if ('allYear' in p || 'allDay' in p || 'heatmap' in p) updateFan(false);
-    else if (('hour' in p && !e.allDay) || ('month' in p && !e.allYear)) updateFanThrottled();
+    else if (('hour' in p && !e.allDay) || ('month' in p && !e.allYear)) updateFan(false, 'scrub');
     if (['hour', 'month', 'allYear', 'allDay', 'heatmap'].some((k) => k in p)) requestInstantThrottled();
     scheduleSave();
     if (!playing) R();
@@ -1569,8 +1602,10 @@ const app = {
   playDay(on) {
     playing = !!on;
     lastFrame = performance.now();
-    if (!playing) U('refresh', state);
+    if (!playing) { U('refresh', state); fanScrubEnd(); }
   },
+  /** Monats-/Uhrzeit-Slider losgelassen */
+  scrubEnd() { fanScrubEnd(); },
   setCamera,
   undo, redo,
   save() {

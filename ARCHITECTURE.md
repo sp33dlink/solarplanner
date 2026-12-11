@@ -650,3 +650,22 @@ Grund: Ohne diese Schwellen färbte die tiefe Morgen- und Abendsonne nahezu den 
   - Badges und die Tabelle „Strings“ erscheinen nur, wenn es mehr als eine Verschaltung gibt (`multiStrings()`, `strs.length > 1`).
   - Der Tooltip nennt „String X“ bzw. „Einzeln“.
 - Demo-Projekt (24 Module): String A 8.496 kWh, Einzeln 9.232 kWh (= 9.325 × 0,99).
+
+## Änderungen v12 – Heatmap-Qualität und Schattenprojektion
+
+- `computeFan` färbt nicht mehr per Strahl je Zelle und Sonnenrichtung, sondern projiziert je Richtung alle Verschatter-Dreiecke entlang s auf die Zielebene (Boden y = 0,05; Dach-/Modulfläche + 5 cm) und füllt die Zellen aus (`makeRaster` in `shadowfan-core.js`). Dreiecke werden an der Ebene geclippt (nur der Teil darüber zählt); ein Stempel-Array verhindert Doppelzählung je Richtung. Ergebnis zellgenau identisch mit dem Strahlverfahren (geprüft), Aufwand proportional zur Schattenfläche statt zur Rasterfläche.
+- „Unter Dach“ am Boden = Projektion mit s = (0, 1, 0).
+- `FAN_QUALITY[1..5]` (Standard 3, `view.fanQuality`): Bodenzellen je Richtung, kleinste Zelle, Zeitschritt `dt` für „ganzer Tag“ (`dayHours(dt)`), Stichtage je Monat und Deklinations-Toleranz für „ganzes Jahr + ganzer Tag“, Zellgröße auf Dächern und Modulen (`face.module = true`). Stufe 1 entspricht dem bisherigen Verhalten.
+- Laufzeit Demo-Szene, „ganzes Jahr + ganzer Tag“: Stufe 3 ≈ 0,4 s, Stufe 5 ≈ 5 s (Worker).
+- Beispielprojekt: Baum 13 m hoch, Krone 3,5 m, südwestlich vor dem Haus (x = −9, z = 9) – ca. 15 % Verschattungsverlust.
+- „Ganzes Jahr + Uhrzeit“ ab Stufe 2 stufenlos: `Q.decl` Deklinationen gleichmäßig zwischen −23,45° und +23,45° (`sunVectorDecl`), Farbe `declColorRGB(d)`; Legende als Verlauf. Stufe 1 = 12 Monate wie bisher.
+
+## Änderungen v13 – Automatische Heatmap-Qualität
+
+- Kein Qualitätsregler mehr (`view.fanQuality` entfällt). `fanQuality(q)` ist stufenlos (q = 1 … 5, zwischen den Tabellenzeilen geometrisch interpoliert).
+- Regelung in `main.js`: q je Anlass und Modus (`scrub|YH`, `edit|YD` …, Modus = ganzes Jahr ja/nein × ganzer Tag ja/nein) in `fanQ`. Nach jedem fertigen Bild: q += 0,15 · log2(Ziel / gemessene Zeit), Schritt ±0,5, Grenzen 1 … 5. Gemessen wird vom Absenden an den Worker bis zur fertigen Textur; der erste Auftrag nach Worker-Start zählt nicht.
+- Ziele: `scrub` (Slider ziehen, Tag abspielen) 100 ms; `edit` (Geometrie, Ort, Haken) 300 ms.
+- `scrubEnd` (Slider-`change`, Abspielen gestoppt): falls mit q < 5 gerechnet wurde, ein Auftrag `final` mit q = 5 und `background: true`. `ShadowFan` beendet einen laufenden Hintergrundauftrag per `worker.terminate()`, sobald ein neuer Auftrag kommt, und meldet den Zustand über `onRefining` (Legende „wird verfeinert …“).
+- Diagnose in der Konsole: `__fanQ` (aktuelle q) und `__fanLog` (letzte 60 Bilder mit Anlass, Modus, q, ms).
+- Gemessen (Demo-Projekt): Uhrzeit ziehen bei „ganzes Jahr“ Median ≈ 80 ms bei q ≈ 3,5–4,1; Verfeinerung 0,3–0,6 s; Änderungen bei „ganzes Jahr + ganzer Tag“ pendeln sich bei ≈ 300 ms ein (q ≈ 2,4).
+

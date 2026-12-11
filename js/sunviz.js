@@ -205,7 +205,11 @@ export class SunViz {
     L.position.set(this.cx + d[0] * R * 1.2, d[1] * R * 1.2, this.cz + d[2] * R * 1.2);
     L.target.position.set(this.cx, 0, this.cz);
     L.target.updateMatrixWorld();
-    L.intensity = 2.5 * Math.max(0, Math.min(1, up / 0.12));
+    // Flache Sonne beleuchtet waagrechte Flächen kaum – die Szene würde im Winter dunkel. Darum wird die Sonne
+    // bei niedrigem Stand verstärkt (bezogen auf Sommer-Mittag, sin h ≈ 0,9; gedämpft und gedeckelt, damit
+    // sonnenseitige Wände und Dächer nicht ausbrennen). Schatten bekommen davon nichts ab und bleiben dunkel.
+    const boost = Math.min(2.5, Math.pow(0.9 / Math.max(up, 0.05), 0.75));
+    L.intensity = 2.5 * Math.max(0, Math.min(1, up / 0.12)) * Math.max(1, boost);
     const cam = L.shadow.camera;
     const e = R * 0.8;
     cam.left = -e;

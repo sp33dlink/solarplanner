@@ -10,13 +10,15 @@ export class ShadowFan {
     scene.add(this.group);
     this.visible = false;
     this.worker = null;
-    this.busy = false;
-    this.pending = null;      // neuester wartender Job (Payload)
+    this.cold = true;         // erster Job nach Worker-Start (Modul laden) – Zeit nicht werten
+    this.busy = null;         // laufender Job { id, payload, t0, background }
+    this.pending = null;      // neuester wartender Payload
     this.latest = null;       // letzter Payload (für verzögerte Berechnung)
     this.dirty = false;       // latest wurde noch nicht berechnet
     this.jobId = 0;
-    this.activeJob = 0;
     this.disposed = false;
+    this.onTiming = null;     // (payload, ms) – Dauer vom Absenden bis zur fertigen Darstellung
+    this.onRefining = null;   // (bool) – Hintergrund-Verfeinerung läuft
   }
 
   setVisible(v) {
@@ -25,6 +27,7 @@ export class ShadowFan {
     if (this.visible && this.dirty && this.latest) this._submit(this.latest);
   }
 
+  /** payload.background = true: Verfeinerung, wird abgebrochen, sobald ein neuer Auftrag kommt. */
   update(payload) {
     if (this.disposed || !payload) return;
     this.latest = payload;
@@ -36,10 +39,11 @@ export class ShadowFan {
     if (this.worker) return true;
     try {
       this.worker = new Worker(new URL('./shadowfan-worker.js', import.meta.url), { type: 'module' });
+      this.cold = true;
       this.worker.onmessage = (e) => this._onResult(e.data);
       this.worker.onerror = (e) => {
         console.warn('ShadowFan-Worker Fehler:', e.message || e);
-        this.busy = false;
+        this._setBusy(null);
         this._next();
       };
       return true;
@@ -49,24 +53,40 @@ export class ShadowFan {
     }
   }
 
+  _setBusy(job) {
+    const was = !!(this.busy && this.busy.background), now = !!(job && job.background);
+    this.busy = job;
+    if (was !== now && this.onRefining) this.onRefining(now);
+  }
+
   _submit(payload) {
-    if (this.busy) { this.pending = payload; return; }
+    if (this.busy) {
+      // Laufende Verfeinerung sofort abbrechen, wenn ein neuer Auftrag kommt (Worker neu starten)
+      if (this.busy.background) {
+        this.worker.terminate();
+        this.worker = null;
+        this._setBusy(null);
+      } else {
+        this.pending = payload;
+        return;
+      }
+    }
     if (!this._ensureWorker()) return;
     const id = ++this.jobId;
-    this.activeJob = id;
-    this.busy = true;
+    this._setBusy({ id, payload, t0: performance.now(), background: !!payload.background, cold: this.cold });
+    this.cold = false;
     this.dirty = false;
     try {
       // Kopien, damit die Occluder des Hauptthreads nicht übertragen (geleert) werden
       const occ = payload.occluders.map((t) => new Float32Array(t));
       this.worker.postMessage(
         { jobId: id, occluders: occ, faces: payload.faces, bounds: payload.bounds, lat: payload.lat, hour: payload.hour, colors: payload.colors,
-          months: payload.months, hours: payload.hours, cumulative: payload.cumulative },
+          months: payload.months, hours: payload.hours, cumulative: payload.cumulative, quality: payload.quality },
         occ.map((t) => t.buffer)
       );
     } catch (err) {
       console.warn('ShadowFan postMessage fehlgeschlagen:', err);
-      this.busy = false;
+      this._setBusy(null);
     }
   }
 
@@ -82,10 +102,16 @@ export class ShadowFan {
   }
 
   _onResult(d) {
-    this.busy = false;
+    const job = this.busy;
+    this._setBusy(null);
     try {
       if (d.error) console.warn('ShadowFan-Berechnung fehlgeschlagen:', d.error);
-      else if (d.jobId === this.activeJob && !this.pending) this._build(d);
+      else if (job && d.jobId === job.id) {
+        // Veraltetes Ergebnis nicht zeigen, wenn schon ein neuerer Auftrag wartet – aber Zeit trotzdem melden
+        if (!this.pending) this._build(d);
+        const ms = performance.now() - job.t0;
+        if (!job.cold && this.onTiming) this.onTiming(job.payload, ms);
+      }
     } catch (err) {
       console.warn('ShadowFan-Darstellung fehlgeschlagen:', err);
     }

@@ -1,5 +1,5 @@
 // Solarplaner 3D – UI (Sidebar, Toolbar, Ergebnisse, Auswahl-Panel)
-import { MONTHS, monthColorCSS, shadeColorCSS } from './solar.js';
+import { MONTHS, monthColorCSS, shadeColorCSS, declColorCSS } from './solar.js';
 
 const MONTH_FULL = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const ROOF_LABEL = { flat: 'Flachdach', gable: 'Satteldach', mono: 'Pultdach (schräg)', hip: 'Walmdach', free: 'Freiform' };
@@ -427,6 +427,7 @@ export function initUI(app) {
     const mSl = el('input', { type: 'range', min: 0, max: 11, step: 1 });
     const mLab = el('span', { class: 'sp-val' });
     mSl.addEventListener('input', () => { mLab.textContent = MONTH_FULL[+mSl.value]; app.updateView({ month: parseInt(mSl.value, 10) }); });
+    mSl.addEventListener('change', () => app.scrubEnd());
     const mChk = chk('allYear', true, s => s.view.allYear !== false);
     refreshers.push(s => {
       const all = effYear(s);
@@ -437,6 +438,7 @@ export function initUI(app) {
     const hSl = el('input', { type: 'range', min: 4, max: 22, step: 0.25 });
     const hLab = el('span', { class: 'sp-val' });
     hSl.addEventListener('input', () => { hLab.textContent = hhmm(+hSl.value); app.updateView({ hour: parseFloat(hSl.value) }); });
+    hSl.addEventListener('change', () => app.scrubEnd());
     const hChk = chk('allDay', false, s => !!s.view.allDay);
     refreshers.push(s => {
       const all = effDay(s);
@@ -489,17 +491,16 @@ export function initUI(app) {
   // „ganzer Tag“ → Verschattungs-Skala (Anteil der fehlenden direkten Sonne)
   const legendEl = el('div', { id: 'heat-legend', hidden: true });
   const legTitle = el('div', { class: 'hl-title' });
-  const monthIdx = [5, 4, 3, 2, 1, 0, 11];
-  const monthLab = ['Jun', 'Mai/Jul', 'Apr/Aug', 'Mär/Sep', 'Feb/Okt', 'Jan/Nov', 'Dez'];
   const monthPart = el('div', null,
-    el('div', { class: 'hl-bar' }, ...monthIdx.map((m, i) => el('div', { title: monthLab[i], style: `background:${monthColorCSS(m)}` }))),
+    el('div', { class: 'hl-grad', style: `background:linear-gradient(90deg,${[23.45, 12, 0, -12, -23.45].map(d => declColorCSS(d * Math.PI / 180)).join(',')})` }),
     el('div', { class: 'hl-labels' }, el('span', { text: 'Sommer' }), el('span', { text: 'Winter' })),
-    el('div', { class: 'hl-note', text: 'Monat, in dem der Schatten fällt' }));
+    el('div', { class: 'hl-note', text: 'Jahreszeit, in der der Schatten fällt' }));
   const sharePart = el('div', null,
     el('div', { class: 'hl-grad', style: `background:linear-gradient(90deg,${[0, 0.3, 0.6, 0.85, 1].map(v => shadeColorCSS(v)).join(',')})` }),
     el('div', { class: 'hl-labels' }, el('span', { text: 'wenig' }), el('span', { text: '100 %' })),
     el('div', { class: 'hl-note', text: 'Anteil der direkten Sonne, die fehlt' }));
-  legendEl.append(legTitle, monthPart, sharePart);
+  const legBusy = el('div', { class: 'hl-note hl-busy', text: 'wird verfeinert …', hidden: true });
+  legendEl.append(legTitle, monthPart, sharePart, legBusy);
   $('#viewport').append(legendEl);
   function setLegend(s, on) {
     legendEl.hidden = !on;
@@ -783,5 +784,6 @@ export function initUI(app) {
   setMode('select');
   if (app.state) refresh(app.state);
 
-  return { refresh, setMode, showSelection, showResults, setBusy, setLists, toast, showLive, setClimateStatus, showTooltip, hideTooltip };
+  function fanRefining(on) { legBusy.hidden = !on; }
+  return { refresh, setMode, showSelection, showResults, setBusy, setLists, toast, showLive, setClimateStatus, showTooltip, hideTooltip, fanRefining };
 }

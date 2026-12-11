@@ -25,8 +25,11 @@ export function declination(doy) {
 
 /** Sonnenvektor (Einheitsvektor, Szenenkoordinaten) für Breitengrad, Tag im Jahr, wahre Ortszeit (h). */
 export function sunVector(latDeg, doy, hour) {
+  return sunVectorDecl(latDeg, declination(doy), hour);
+}
+/** Sonnenvektor für eine Deklination d (Bogenmaß). */
+export function sunVectorDecl(latDeg, d, hour) {
   const phi = latDeg * DEG;
-  const d = declination(doy);
   const w = 15 * DEG * (hour - 12);
   const E = -Math.cos(d) * Math.sin(w);
   const N = Math.cos(phi) * Math.sin(d) - Math.sin(phi) * Math.cos(d) * Math.cos(w);
@@ -173,10 +176,17 @@ export function shadeColorCSS(share) {
   return `rgb(${r},${g},${b})`;
 }
 
-export function monthColorRGB(month) {
-  const d = declination(dayOfYear(month, 21)) / DEG;
-  const winter = (23.45 - d) / 46.9; // 0 = Hochsommer, 1 = tiefste Sonne
+/** Farbe zur Sonnendeklination (Bogenmaß): Hochsommer gelb → Winter dunkelrot, stufenlos. */
+export function declColorRGB(decl) {
+  const winter = (23.45 - decl / DEG) / 46.9; // 0 = Hochsommer, 1 = tiefste Sonne
   return CONFIG.summerRed ? lerpStops(1 - winter, STOPS_SUMMER_RED) : lerpStops(winter, STOPS);
+}
+export function declColorCSS(decl) {
+  const [r, g, b] = declColorRGB(decl);
+  return `rgb(${r},${g},${b})`;
+}
+export function monthColorRGB(month) {
+  return declColorRGB(declination(dayOfYear(month, 21)));
 }
 export function monthColorHex(month) {
   const [r, g, b] = monthColorRGB(month);

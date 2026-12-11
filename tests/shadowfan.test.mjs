@@ -25,7 +25,7 @@ const day = Array.from({ length: 24 }, (_, i) => i + 0.5);
 
 // (a) Einzelmonat/-stunde: Schatten ist komplett (100 %) → dunkelrot, volle Deckkraft
 const full = shadeColorRGB(1);
-const single = computeFan({ ...base, occluders: pole, months: [11], hours: null, cumulative: false });
+const single = computeFan({ ...base, occluders: pole, months: [11], hours: null, cumulative: false, quality: 1 });
 const n1 = count(single);
 assert(n1 > 0, 'Schatten vorhanden');
 for (let i = 0; i < single.ground.rgba.length; i += 4) {
@@ -34,7 +34,7 @@ for (let i = 0; i < single.ground.rgba.length; i += 4) {
 }
 
 // (a2) Ganzes Jahr, eine Uhrzeit: Farben kommen aus dem Monat (colors[m]), volle Deckkraft, Dezember-Schatten am längsten
-const yearHour = computeFan({ ...base, occluders: pole, months: all, hours: null, cumulative: false });
+const yearHour = computeFan({ ...base, occluders: pole, months: all, hours: null, cumulative: false, quality: 1 });
 const seen = new Set();
 for (let i = 0; i < yearHour.ground.rgba.length; i += 4) {
   if (!yearHour.ground.rgba[i + 3]) continue;
@@ -46,7 +46,13 @@ for (let i = 0; i < yearHour.ground.rgba.length; i += 4) {
 assert(seen.has(5) && seen.has(11), 'Juni und Dezember sichtbar');
 assert(count(yearHour) > n1, 'alle Monate verschatten mehr als Dezember allein');
 // ohne months/hours (alter Aufruf) = ganzes Jahr zur Uhrzeit
-assert.strictEqual(count(computeFan({ ...base, occluders: pole })), count(yearHour));
+assert.strictEqual(count(computeFan({ ...base, occluders: pole, quality: 1 })), count(yearHour));
+// ab Stufe 2 stufenlos: viele verschiedene Farben statt 7 Monatsstufen, Sommerfarbe nahe am Pfahl
+const smooth = computeFan({ ...base, occluders: pole, months: all, hours: null, cumulative: false, quality: 3 });
+const cols = new Set();
+for (let i = 0; i < smooth.ground.rgba.length; i += 4) if (smooth.ground.rgba[i + 3]) cols.add(smooth.ground.rgba.subarray(i, i + 3).join(','));
+assert(cols.size > 20, `stufenlos: ${cols.size} Farben`);
+console.log('Jahr+Uhrzeit Stufe 3:', cols.size, 'Farben');
 
 // (b) Juni, ganzer Tag, Schuppen 4 x 3 x 4 m: Anteile zwischen wenig und viel, mehr Zellen als zur Mittagsstunde
 const shed = [box(-2, 0, -1.5, 2, 4, 1.5)];

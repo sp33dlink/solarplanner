@@ -38,11 +38,12 @@ Dann http://localhost:8080 öffnen. Ein Server ist nötig, weil die Ertragsrechn
    - Beim Hover über ein Modul zeigt ein Tooltip dessen Leistung bei klarem Himmel, Sonnentag, Ø-Tag und Jahresertrag.
 
 **Heatmap-Modus**: Färbt Boden, Dächer und Module ein. Was die Farbe bedeutet, hängt vom Zeitraum ab, den du mit „ganzes Jahr“ und „ganzer Tag“ wählst:
-- **Ganzes Jahr + Uhrzeit**: Die Monatsfarben zeigen, *aus welchem Monat* der Schatten zu dieser Uhrzeit kommt (Juni gelb bis Dezember dunkelrot, Sommer liegt oben). Das ist der Schattenfächer.
+- **Ganzes Jahr + Uhrzeit**: Die Farbe zeigt, *zu welcher Jahreszeit* der Schatten zu dieser Uhrzeit fällt, stufenlos von Hochsommer (gelb) bis Wintersonnenwende (dunkelrot); Sommer liegt oben. Das ist der Schattenfächer. Auf Qualität „grob“ wie früher in 7 Monatsstufen.
 - **Ganzer Tag** (fester Monat oder ganzes Jahr): Die Skala zeigt, *wie viel* direkte Sonne im Zeitraum fehlt, von Hellgelb (wenig) bis Dunkelrot (komplett verschattet).
   - Gewichtet wird mit der Direktstrahlung bei klarem Himmel und dem Einfallswinkel. Sonne hinter einer Fläche zählt nicht.
   - Stellen unter 3 % bleiben frei.
 - **Ohne beide Haken** ergibt die Heatmap keinen Sinn. Sie schaltet sich dann aus und startet beim nächsten Einschalten mit „ganzes Jahr“.
+- **Qualität** regelt sich selbst: Beim Ziehen von Monat/Uhrzeit und bei „Tag abspielen“ rechnet die Heatmap so fein, dass ein Bild etwa 100 ms braucht. Nach dem Loslassen bzw. Stoppen wird sie im Hintergrund in höchster Qualität nachgerechnet (Legende: „wird verfeinert …“); weiteres Ziehen bricht das sofort ab. Nach Änderungen an Dächern, Modulen, Bäumen, Ort oder Haken zielt sie auf etwa 300 ms, ohne Nachberechnung. Die Feinheit reicht von ca. 0,5 m bis 5 cm Rasterweite, bei „ganzer Tag“ von 1 h bis 7,5 min Zeitschritt.
 
 Der Verschattungsverlust je Modul steht im Tooltip und in der Auswahl.
 
