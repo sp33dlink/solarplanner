@@ -1,6 +1,6 @@
 // Versionsnummer der laufenden App, Prüfung auf eine neuere und Neuladen am Browser-Cache vorbei.
 // Beim Veröffentlichen setzt der Pages-Workflow VERSION auf den Release-Tag (Zeilenform nicht ändern).
-export const VERSION = '0.3.1';
+export const VERSION = '0.3.2';
 
 const VERSION_RE = /export const VERSION = '(\d+(?:\.\d+)*)'/;
 export const parseVersion = (src) => (VERSION_RE.exec(src) || [])[1] || null;

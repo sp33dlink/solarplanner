@@ -58,7 +58,7 @@ Nach jedem Loslassen der Maus bzw. jeder Änderung wird der Ertrag pro Monat neu
 **Bedienung** (wie in Google Maps 3D):
 - Ziehen verschiebt die Ansicht.
 - Strg/Cmd+Ziehen oder rechte Maustaste dreht und neigt.
-- Das Mausrad zoomt.
+- Das Mausrad zoomt. Abstand und Verschieben sind begrenzt, damit das Modell immer in der Nähe bleibt; „3D“ oder „Draufsicht“ zentriert die Ansicht neu.
 - Die Griffe ‹ › am linken und rechten Rand der 3D-Ansicht klappen die Seitenleisten ein und aus (der Zustand bleibt gespeichert).
 - Ein Modul, Dach oder Baum ziehen verschiebt das Objekt.
 - **Wand-PV**: Ein Modul auf eine Hauswand ziehen (oder mit „Modul setzen“ auf die Wand klicken, oder unter Auswahl „Montage: Wand“ wählen) hängt es dort senkrecht auf. An der Wand verschieben Ziehen und Pfeiltasten es nach oben/unten und seitlich; die Höhe lässt sich als „Unterkante“ eingeben. Mehrere ausgewählte Module bleiben als Gruppe zusammen. Über den Wandrand hinausziehen nimmt sie wieder ab.

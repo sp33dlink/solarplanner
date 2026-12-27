@@ -10,6 +10,7 @@ import { loadPhotoFile, openReferenceDialog, buildPhotoMesh } from './photo.js';
 import { lossColorRGB, monthColorRGB, MONTHS, DAYS_IN_MONTH, climateProfile, ROSS } from './solar.js';
 import { geocode, fetchClimate } from './climate.js';
 import { initUI } from './ui.js';
+import { makeWheelZoom, cameraLimits, clampShift } from './camera.js';
 import { ShadowFan } from './shadowfan.js';
 import { FAN_QUALITY_DEFAULT, FAN_QUALITY_MAX, fanQuality, dayHours } from './shadowfan-core.js';
 
@@ -84,8 +85,39 @@ controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGH
 controls.screenSpacePanning = false;
 controls.maxPolarAngle = Math.PI / 2 - 0.02;
 controls.enableDamping = false;
-controls.zoomSpeed = 2; // Mausrad/Trackpad: Standard war zu träge
+controls.zoomSpeed = 2; // nur noch Ziehen mit der Mitteltaste, das Mausrad rechnet unten selbst
+controls.minDistance = 2;
 controls.target.set(0, 2, 0);
+
+// Mausrad: eigenes Tempo statt OrbitControls (dort unbegrenzt je Ereignis und von der Pixeldichte abhängig)
+const wheelZoom = makeWheelZoom();
+let camLimits = null, wheelEnd = 0;
+canvas.addEventListener('pointerdown', () => updateCamLimits(), { capture: true });
+viewport.addEventListener('wheel', (e) => {
+  if (e.target !== canvas) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!controls.enabled || e.buttons) return;
+  if (e.timeStamp - wheelEnd > 300) updateCamLimits();
+  wheelEnd = e.timeStamp;
+  const off = camera.position.clone().sub(controls.target);
+  const d = THREE.MathUtils.clamp(off.length() * wheelZoom(e, e.timeStamp), controls.minDistance, controls.maxDistance);
+  camera.position.copy(controls.target).add(off.setLength(d));
+}, { capture: true, passive: false });
+/** Grenzen neu setzen, nur zu Beginn einer Kamerabewegung. Steht die Kamera schon weiter draußen, springt sie nicht. */
+function updateCamLimits() {
+  camLimits = cameraLimits(sceneBounds(), [...state.obstacles, ...state.modules]);
+  camLimits.radius = Math.max(camLimits.radius, Math.hypot(controls.target.x - camLimits.cx, controls.target.z - camLimits.cz));
+  controls.maxDistance = Math.max(camLimits.maxDistance, camera.position.distanceTo(controls.target));
+}
+/** Blickpunkt in der Nähe des Modells halten, Kamera wandert mit. */
+function keepNearModel() {
+  if (!camLimits) return;
+  const [dx, dz] = clampShift(controls.target.x, controls.target.z, camLimits);
+  if (!dx && !dz) return;
+  controls.target.x += dx; controls.target.z += dz;
+  camera.position.x += dx; camera.position.z += dz;
+}
 
 scene.add(new THREE.HemisphereLight(0xdfeeff, 0x6b7a5a, 0.75));
 scene.add(new THREE.AmbientLight(0xffffff, 0.2));
@@ -778,6 +810,7 @@ function setCamera(kind) {
     camera.position.set(b.cx + dist * 0.6, dist * 0.7, b.cz + dist * 0.9);
   }
   camera.lookAt(controls.target);
+  camLimits = null; controls.maxDistance = Infinity; // neu bei der nächsten Bewegung
   controls.update();
 }
 
@@ -1890,5 +1923,6 @@ scheduleCompute();
 renderer.setAnimationLoop((now) => {
   if (playing) { tickPlay(now); lastFrame = now; }
   controls.update();
+  keepNearModel();
   renderer.render(scene, camera);
 });
