@@ -180,7 +180,7 @@ table.mt th:first-child,table.mt td:first-child{text-align:left}
 .sp-val{min-width:70px;text-align:left;font-size:12px;white-space:nowrap}
 #sun-panel .btn{padding:5px 10px;margin:6px 0}
 .sp-note{font-size:10px;color:var(--muted);margin-top:3px}
-#tooltip{position:absolute;z-index:20;pointer-events:none;max-width:320px;white-space:nowrap;background:rgba(18,22,28,.96);border:1px solid #3a4452;border-radius:6px;padding:6px 9px;font-size:12px;line-height:1.5;color:var(--text);box-shadow:0 6px 18px rgba(0,0,0,.5)}
+#tooltip{position:absolute;z-index:20;pointer-events:none;white-space:nowrap;background:rgba(18,22,28,.96);border:1px solid #3a4452;border-radius:6px;padding:6px 9px;font-size:12px;line-height:1.5;color:var(--text);box-shadow:0 6px 18px rgba(0,0,0,.5)}
 #tooltip b,#tooltip .tt-title{color:var(--accent);font-weight:600}
 
 /* Bestätigungsdialog */

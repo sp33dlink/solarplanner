@@ -678,3 +678,19 @@ Grund: Ohne diese Schwellen färbte die tiefe Morgen- und Abendsonne nahezu den 
 - Sonne-Panel: „Schatten“ und „Heatmap“ sind ein Umschalter (`seg`). `applyView` leitet `view.shadows = !view.heatmap` ab; schaltet sich die Heatmap mangels Zeitraum ab, kommen die Schatten zurück.
 - Seitenleisten: Griffe `.side-toggle` am Rand von `#viewport` setzen `#app.left-collapsed` / `.right-collapsed`; gespeichert unter `localStorage['solarplanner.ui']`. Der Renderer passt sich über den vorhandenen `ResizeObserver` an.
 - Beispielprojekt: Baum (14 m, Krone r 3,5 m) südwestlich neben dem Giebel bei (−10, 5,5), ca. 16 % Verschattungsverlust; das Beispiel startet um 15:00, damit der Schatten auf den Modulen zu sehen ist.
+
+## Änderungen v13.3 – Krüppelwalm
+- Walmdach (`type: 'hip'`) hat optional `hipRun` = Walmlänge (waagrecht vom Giebel bis zum Firstende, gleiche Neigung). Leer oder ≥ halbe Breite = volles Walmdach; kleiner = Krüppelwalm (Giebelwand bis zur Walm-Unterkante). Bei Krüppelwalm läuft der First immer entlang `length`.
+- Eine abgeflachte Traufe (Knick) bildet man als eigenes Pultdach mit geringerer Neigung ab, dessen hohe Kante an der Traufe des Hauptdachs liegt.
+
+## Änderungen v13.4 – Wandmontage
+- Neue Montageart `mount: 'wall'`: `x`/`z` = Modulmitte auf der Wandebene, `y` = Höhe der Modulmitte, `wallRoof` = Dach-ID, `tilt` = 90, `azimuth` = Wandausrichtung. `repose` sucht die Wand bei jeder Änderung neu (`findWall`) und hält das Modul innerhalb der Wand; gibt es sie nicht mehr, kommt es auf Dach/Boden.
+- `js/walls.js` (rein, ohne THREE, Test `tests/walls.test.mjs`): Wände mit Außennormale aus `roofGeometry().walls`, Wandhöhe je Stelle (Giebel), Gruppe starr platzieren (`placeOnWall`), Reihen übereinander anordnen (`layoutForWall`).
+- Ziehen (`startModuleDrag`/`dragModules`): Bezug ist der Fuß des angefassten Moduls, nicht der Zeiger. Trifft er eine Wand, hängt die Gruppe dort; sie löst sich, wenn der Fuß > 0,6 m über den Wandrand hinaus ist oder eine andere Fläche davor liegt.
+- Die Wände selbst zeigen keine Heatmap, nur die Module darauf. Temperaturmodell wie dachparallel.
+
+## Änderungen v13.5 – Halbzellenmodule
+- `site.model`: `'bypass'` = Halbzellen (Standard, auch für gespeicherte Projekte), `'fullcell'` = Vollzellen (bisheriges Verhalten), `'linear'`. `moduleSamplePoints` liefert zusätzlich `half` (0/1 entlang der langen Seite); Substring-Strom = Mittel der Minima beider Hälften.
+
+## Änderungen v13.6 – Schatten- und Stringverlust getrennt
+- `stepAll` liefert zusätzlich `sc.wa` = Leistung am eigenen MPP des Moduls (ohne gemeinsamen Stringstrom); daraus `monthlyA` (Jahr) und `wa` (Moment). Schattenverlust = 1 − allein/unverschattet, Stringverlust = (allein − tatsächlich)/unverschattet. Tooltip, Auswahl und Ergebnis zeigen beides getrennt.

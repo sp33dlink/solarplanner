@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { roofGeometry, buildRoofObject, roofTriangles, translateRoof, roofCentroid } from './roofs.js';
 import { buildObstacleObject, obstacleTriangles, translateObstacle } from './obstacles.js';
 import { modulePose, createModuleMesh, updateModuleMesh, moduleSamplePoints, moduleTriangles, fillFace } from './modules.js';
+import { wallsOf, toWall, fromWall, wallTop, findWall, nearestWall, placeOnWall, layoutForWall } from './walls.js';
 import { SunViz } from './sunviz.js';
 import { loadPhotoFile, openReferenceDialog, buildPhotoMesh } from './photo.js';
 import { lossColorRGB, monthColorRGB, MONTHS, DAYS_IN_MONTH, climateProfile, ROSS } from './solar.js';
@@ -136,10 +137,16 @@ let results = new Map(); // id -> { monthly, monthly0 }
 const heat = new Map();
 let photoMesh = null;
 
+let wallMeshCache = [];
 function getFaceMeshes() {
   if (facesDirty) {
     faceMeshCache = [];
-    for (const g of roofObjs.values()) g.traverse((o) => { if (o.isMesh && o.userData && o.userData.kind === 'face') faceMeshCache.push(o); });
+    wallMeshCache = [];
+    for (const g of roofObjs.values()) g.traverse((o) => {
+      if (!o.isMesh || !o.userData) return;
+      if (o.userData.kind === 'face') faceMeshCache.push(o);
+      else if (o.userData.kind === 'roofWall') wallMeshCache.push(o);
+    });
     facesDirty = false;
   }
   return faceMeshCache;
@@ -177,6 +184,33 @@ function surfaceAt(x, z) {
     return { point: [h.point.x, h.point.y, h.point.z], normal: f.normal.slice(), pitch: f.pitch, azimuth: f.azimuth, roofId: h.object.userData.roofId ?? f.roofId ?? null, faceIndex: h.object.userData.faceIndex ?? f.index ?? null };
   }
   return { point: [x, h ? h.point.y : 0, z], normal: [0, 1, 0], pitch: 0, azimuth: 180, roofId: null, faceIndex: null };
+}
+
+// ---------------------------------------------------------------- Wände (Wandmontage)
+// Wandmodul: mount 'wall', x/z = Modulmitte auf der Wandebene, y = Höhe der Modulmitte, wallRoof = Haus,
+// azimuth = Ausrichtung der Wand. repose() hält es auch nach Änderungen am Haus auf der Wand.
+const roofWalls = (roof) => (roof ? wallsOf(roof, roofGeometry(roof)) : []);
+const allWalls = () => state.roofs.flatMap(roofWalls);
+function moduleDims(m) {
+  const t = state.moduleType;
+  return m.orient === 'landscape' ? { du: t.length, dv: t.width } : { du: t.width, dv: t.length };
+}
+function wallOfModule(m) {
+  return m.mount === 'wall' ? findWall(roofWalls(state.roofs.find((r) => r.id === m.wallRoof)), m.x, m.z, m.azimuth) : null;
+}
+function setOnWall(m, w, s, y) {
+  [m.x, m.z] = fromWall(w, s);
+  m.y = y; m.mount = 'wall'; m.wallRoof = w.roofId; m.tilt = 90; m.azimuth = w.azimuth;
+}
+/** Module als Gruppe an die Wand: s, y = Mittelpunkt des Bezugsmoduls */
+function putGroupOnWall(ms, w, s, y, items) {
+  placeOnWall(w, s, y, items).forEach((p, i) => { setOnWall(ms[i], w, p.s, p.y); repose(ms[i]); });
+}
+/** Standard-Montage für die Fläche unter (x, z); entfernt die Wandangaben */
+function setOnSurface(m, x, z) {
+  const s = surfaceAt(x, z), flat = s.pitch < 5, md = state.moduleDefaults;
+  Object.assign(m, { x, z, mount: flat ? 'tilted' : 'flush', tilt: flat ? md.tiltFlat : s.pitch, azimuth: flat ? md.azimuthFlat : s.azimuth });
+  delete m.y; delete m.wallRoof;
 }
 
 // ---------------------------------------------------------------- Rebuild
@@ -228,6 +262,17 @@ function repose(m) {
     const mesh = createModuleMesh(m);
     moduleGroup.add(mesh);
     moduleMeshes.set(m.id, mesh);
+  }
+  if (m.mount === 'wall') {
+    const w = wallOfModule(m);
+    if (w) {
+      const [p] = placeOnWall(w, toWall(w, m.x, m.z).s, m.y ?? 0, [{ ds: 0, dy: 0, ...moduleDims(m) }]);
+      setOnWall(m, w, p.s, p.y);
+      poses.set(m.id, { pose: modulePose(m, state.moduleType, { point: [m.x, m.y, m.z], normal: [w.n[0], 0, w.n[1]] }), roofId: w.roofId, faceIndex: null });
+      applyModuleVisual(m);
+      return;
+    }
+    setOnSurface(m, m.x, m.z); // Haus oder Wand gibt es nicht mehr
   }
   const s = surfaceAt(m.x, m.z);
   poses.set(m.id, { pose: modulePose(m, state.moduleType, s), roofId: s.roofId, faceIndex: s.faceIndex ?? null });
@@ -287,13 +332,13 @@ let sel = { kind: 'none' };
 function notifySelection() {
   if (sel.kind === 'modules') {
     const mods = state.modules.filter((m) => sel.ids.has(m.id));
-    let annual = 0, annual0 = 0;
+    let annual = 0, annual0 = 0, alone = 0;
     for (const m of mods) {
       const r = results.get(m.id);
-      if (r) { annual += r.monthly.reduce((a, b) => a + b, 0); annual0 += r.monthly0.reduce((a, b) => a + b, 0); }
+      if (r) { annual += r.monthly.reduce((a, b) => a + b, 0); annual0 += r.monthly0.reduce((a, b) => a + b, 0); alone += sum(r.monthlyA || r.monthly); }
     }
     const rf = getRefillFaces();
-    U('showSelection', { kind: 'modules', modules: mods, annual, loss: annual0 > 0 ? 1 - annual / annual0 : 0, refill: rf ? { faces: rf.length, count: sel.ids.size } : null });
+    U('showSelection', { kind: 'modules', modules: mods, annual, loss: annual0 > 0 ? 1 - annual / annual0 : 0, mismatch: annual0 > 0 ? Math.max(0, alone - annual) / annual0 : 0, refill: rf ? { faces: rf.length, count: sel.ids.size } : null });
   } else if (sel.kind === 'roof') {
     const roof = state.roofs.find((r) => r.id === sel.id);
     U('showSelection', roof ? { kind: 'roof', roof } : { kind: 'none' });
@@ -564,7 +609,7 @@ function startJob() {
     const occ = occluders.length;
     occluders.push({ tris: moduleTriangles(p.pose) });
     const sp = moduleSamplePoints(p.pose, m.orient);
-    mods.push({ id: m.id, occ, wp: state.moduleType.kwp * 1000, ross: m.mount === 'tilted' ? ROSS.tilted : ROSS.flush, normal: p.pose.normal, points: sp.points, substr: sp.substr, nSub: sp.nSub, string: strOf(m) });
+    mods.push({ id: m.id, occ, wp: state.moduleType.kwp * 1000, ross: m.mount === 'tilted' ? ROSS.tilted : ROSS.flush, normal: p.pose.normal, points: sp.points, substr: sp.substr, half: sp.half, nSub: sp.nSub, string: strOf(m) });
   }
   const s = state.site;
   jobId++;
@@ -586,7 +631,7 @@ const sum = (a) => a.reduce((x, y) => x + y, 0);
 function applyResults(d) {
   results = new Map();
   for (const r of d.results) results.set(r.id, r);
-  let annual = 0, annual0 = 0, kwp = 0, count = 0;
+  let annual = 0, annual0 = 0, alone = 0, kwp = 0, count = 0;
   const monthly = new Array(12).fill(0), monthly0 = new Array(12).fill(0);
   for (const m of state.modules) {
     const r = results.get(m.id);
@@ -594,7 +639,7 @@ function applyResults(d) {
     count++;
     kwp += state.moduleType.kwp;
     for (let i = 0; i < 12; i++) { monthly[i] += r.monthly[i]; monthly0[i] += r.monthly0[i]; }
-    annual += sum(r.monthly); annual0 += sum(r.monthly0);
+    annual += sum(r.monthly); annual0 += sum(r.monthly0); alone += sum(r.monthlyA || r.monthly);
   }
   const sg = new Map();
   for (const m of state.modules) {
@@ -607,7 +652,7 @@ function applyResults(d) {
   }
   const strings = [...sg.values()].sort((a, b) => (a.name === null) - (b.name === null) || (a.name || '').localeCompare(b.name || ''));
   for (const e of strings) e.loss = e.annual0 > 0 ? 1 - e.annual / e.annual0 : 0;
-  lastTotals = { strings, count, kwp, annual, specific: kwp > 0 ? annual / kwp : 0, loss: annual0 > 0 ? 1 - annual / annual0 : 0, monthly, monthly0, ms: d.ms };
+  lastTotals = { strings, count, kwp, annual, specific: kwp > 0 ? annual / kwp : 0, loss: annual0 > 0 ? 1 - annual / annual0 : 0, mismatch: annual0 > 0 ? Math.max(0, alone - annual) / annual0 : 0, monthly, monthly0, ms: d.ms };
   updateHeat();
   U('showResults', lastTotals);
   notifySelection();
@@ -652,7 +697,7 @@ function requestInstantThrottled() {
 function applyInstant(d) {
   if (d.jobId !== instantId || !state.modules.length) return;
   liveMap = new Map();
-  for (const m of d.modules || []) liveMap.set(m.id, { w: m.w, w0: m.w0, dayWh: m.dayWh, day0Wh: m.day0Wh });
+  for (const m of d.modules || []) liveMap.set(m.id, { w: m.w, w0: m.w0, wa: m.wa ?? m.w, dayWh: m.dayWh, day0Wh: m.day0Wh });
   liveInfo = { month: d.month, hour: d.hour };
   // Ø-Tag des Monats laut Klimaprognose (inkl. Bewölkung)
   let avg = 0;
@@ -752,7 +797,7 @@ function setPreview(pts) {
 
 // ---------------------------------------------------------------- Ghost & Hover
 let ghost = null;
-function updateGhost(x, z) {
+function updateGhost(x, z, wall = null, y = 0) {
   if (!ghost) {
     ghost = createModuleMesh({ id: '__ghost', x, z });
     ghost.traverse((o) => {
@@ -766,6 +811,14 @@ function updateGhost(x, z) {
     ghost.userData.topMat = ghost.material[2];
     ghost.userData.texKey = null;
     scene.add(ghost);
+  }
+  if (wall) {
+    const gw = { id: '__ghost', orient: state.moduleDefaults.orient };
+    const [p] = placeOnWall(wall, toWall(wall, x, z).s, y, [{ ds: 0, dy: 0, ...moduleDims(gw) }]);
+    setOnWall(gw, wall, p.s, p.y);
+    updateModuleMesh(ghost, modulePose(gw, state.moduleType, { point: [gw.x, gw.y, gw.z], normal: [wall.n[0], 0, wall.n[1]] }), gw.orient, {});
+    ghost.visible = true;
+    return;
   }
   const s = surfaceAt(x, z);
   const flat = s.pitch < 5;
@@ -809,6 +862,34 @@ function hitSurface(e) {
   setRay(e);
   const h = raycaster.intersectObjects([...getFaceMeshes(), ground], false)[0];
   return h ? h.point.clone() : null;
+}
+/** Vorderste Fläche unter dem Zeiger: { point, distance, face } oder bei einer Hauswand zusätzlich { wall } */
+function hitAny(e) {
+  setRay(e);
+  const h = raycaster.intersectObjects([...getFaceMeshes(), ...wallMeshCache, ground], false)[0];
+  if (!h) return null;
+  const out = { point: h.point.clone(), distance: h.distance, face: h.object.userData.kind === 'face', wall: null };
+  if (h.object.userData.kind === 'roofWall') {
+    let bd = 0.05;
+    for (const w of roofWalls(state.roofs.find((r) => r.id === h.object.userData.roofId))) {
+      const p = toWall(w, h.point.x, h.point.z);
+      if (Math.abs(p.d) < bd && p.s > -0.05 && p.s < w.len + 0.05) { bd = Math.abs(p.d); out.wall = w; }
+    }
+  }
+  return out;
+}
+/** Zeigerstrahl auf der (unbegrenzten) Wandebene, nur von außen: { s, y, distance } */
+function hitWallPlane(e, w) {
+  setRay(e);
+  const { origin: o, direction: d } = raycaster.ray;
+  const dn = d.x * w.n[0] + d.z * w.n[1];
+  if (dn > -1e-3) return null;
+  const t = -toWall(w, o.x, o.z).d / dn;
+  return t > 0 ? { s: toWall(w, o.x + d.x * t, o.z + d.z * t).s, y: o.y + d.y * t, distance: t } : null;
+}
+function toClient(p) {
+  const v = new THREE.Vector3(p[0], p[1], p[2]).project(camera), r = canvas.getBoundingClientRect();
+  return { clientX: r.left + ((v.x + 1) / 2) * r.width, clientY: r.top + ((1 - v.y) / 2) * r.height };
 }
 function hitPlane(e, y) {
   setRay(e);
@@ -909,7 +990,7 @@ function drawCursor(e) {
 
 function addRoofFromDefaults(extra) {
   const d = state.roofDefaults;
-  const roof = { id: uid('r'), type: d.type, cx: 0, cz: 0, length: d.length, width: d.width, eaveHeight: d.eaveHeight, pitch: d.pitch, azimuth: d.azimuth, points: [], ...extra };
+  const roof = { id: uid('r'), type: d.type, cx: 0, cz: 0, length: d.length, width: d.width, eaveHeight: d.eaveHeight, pitch: d.pitch, azimuth: d.azimuth, ...(d.hipRun != null ? { hipRun: d.hipRun } : {}), points: [], ...extra };
   state.roofs.push(roof);
   rebuildRoofObj(roof.id);
   updateSunCenter();
@@ -940,11 +1021,12 @@ function nearFirst(e) {
 
 function handleClick(e) {
   if (mode === 'placeModule') {
-    const p = hitSurface(e);
+    const h = hitAny(e);
+    const p = h && h.wall ? h.point : hitSurface(e);
     if (!p) return;
-    const s = surfaceAt(p.x, p.z);
-    const flat = s.pitch < 5, md = state.moduleDefaults;
-    const m = { id: uid('m'), x: p.x, z: p.z, mount: flat ? 'tilted' : 'flush', tilt: flat ? md.tiltFlat : s.pitch, azimuth: flat ? md.azimuthFlat : s.azimuth, orient: md.orient, string: null };
+    const m = { id: uid('m'), x: p.x, z: p.z, orient: state.moduleDefaults.orient, string: null };
+    if (h.wall) setOnWall(m, h.wall, toWall(h.wall, p.x, p.z).s, p.y);
+    else setOnSurface(m, p.x, p.z);
     state.modules.push(m);
     repose(m);
     changed();
@@ -1023,6 +1105,67 @@ function applyObstacleMove(startObs, dx, dz) {
   rebuildObstacleObj(no.id);
 }
 
+// Module ziehen: Bezugspunkt ist der Fuß des angefassten Moduls (Aufstandspunkt bzw. Mitte der Unterkante an der
+// Wand). Wandert der Fuß auf eine Hauswand, hängen die Module dort; an der Wand gilt die Wandebene, bis der Fuß
+// deutlich über den Wandrand hinaus ist oder eine andere Fläche davor liegt.
+const WALL_LEAVE = 0.6;
+function startModuleDrag(e, m) {
+  const starts = selectedModules().map((q) => ({ m: q, orig: { ...q }, ...moduleDims(q) }));
+  const wall = wallOfModule(m), ps = poses.get(m.id).pose;
+  const foot = wall ? [ps.center[0], ps.center[1] - ps.dv / 2, ps.center[2]] : surfaceAt(m.x, m.z).point;
+  const c = toClient(foot), h = hitAny(c);
+  const base = { starts, wall, anchor: starts.findIndex((s) => s.m === m) };
+  // Fuß verdeckt (z. B. von einem Dach): wie bisher relativ zum Zeiger auf Dach/Boden schieben
+  if (!wall && !(h && h.point.distanceTo(new THREE.Vector3(...foot)) < 0.5)) return { ...base, off: null, p0: hitSurface(e) };
+  return { ...base, off: { x: e.clientX - c.clientX, y: e.clientY - c.clientY }, p0: { x: m.x, z: m.z } };
+}
+function dragModules(e) {
+  const { starts, anchor, off, p0 } = drag;
+  const A = starts[anchor], ms = starts.map((s) => s.m);
+  let surf = null;
+  if (off) {
+    const ev = { clientX: e.clientX - off.x, clientY: e.clientY - off.y };
+    const h = hitAny(ev);
+    let hit = null;
+    if (drag.wall) {
+      const p = hitWallPlane(ev, drag.wall);
+      if (p) {
+        const cs = Math.max(0, Math.min(drag.wall.len, p.s)), cy = Math.max(0, Math.min(wallTop(drag.wall, cs), p.y));
+        const blocked = h && (h.face || h.wall) && h.distance < p.distance - 0.1;
+        if (!blocked && Math.hypot(p.s - cs, p.y - cy) <= WALL_LEAVE) hit = p;
+      }
+    }
+    if (!hit && h && h.wall) { drag.wall = h.wall; hit = hitWallPlane(ev, h.wall); }
+    if (hit) {
+      const w = drag.wall;
+      let items;
+      if (starts.every((s) => s.orig.mount === 'wall')) {
+        const a = wallOfModule(A.orig);
+        items = starts.map((s) => ({ ds: (s.orig.x - A.orig.x) * a.r[0] + (s.orig.z - A.orig.z) * a.r[1], dy: s.orig.y - A.orig.y, du: s.du, dv: s.dv }));
+      } else items = layoutForWall(w, starts.map((s) => ({ x: s.orig.x, z: s.orig.z, du: s.du, dv: s.dv })), anchor);
+      putGroupOnWall(ms, w, hit.s, hit.y + A.dv / 2, items);
+      return true;
+    }
+    drag.wall = null;
+    surf = h && !h.wall ? h.point : hitSurface(ev);
+  } else surf = hitSurface(e);
+  if (!surf || !p0) return false;
+  const aw = A.orig.mount === 'wall' ? wallOfModule(A.orig) : null;
+  for (const s of starts) {
+    const o = s.orig;
+    if (o.mount === 'wall') {
+      // Von der Wand genommen: Reihenfolge bleibt, höhere Reihen liegen weiter hinten (zur Wand hin)
+      const w = aw || wallOfModule(o);
+      const ds = (o.x - A.orig.x) * w.r[0] + (o.z - A.orig.z) * w.r[1], up = aw ? o.y - A.orig.y : 0;
+      setOnSurface(s.m, surf.x + w.r[0] * ds - w.n[0] * up, surf.z + w.r[1] * ds - w.n[1] * up);
+    } else {
+      delete s.m.y; delete s.m.wallRoof;
+      Object.assign(s.m, o, { x: o.x + surf.x - p0.x, z: o.z + surf.z - p0.z });
+    }
+    repose(s.m);
+  }
+  return true;
+}
 function onPointerDown(e) {
   if (camSwitching) return; // künstliches Ereignis beim Umschalten Verschieben/Drehen
   if (e.button !== 0) return;
@@ -1048,8 +1191,7 @@ function onPointerDown(e) {
       ids.add(hit.id);
       setSelection({ kind: 'modules', ids });
     } else toggle = true;
-    const p0 = hitSurface(e);
-    drag = { type: 'module', id: hit.id, toggle, shift: e.shiftKey, p0, starts: selectedModules().map((m) => ({ m, x: m.x, z: m.z })) };
+    drag = { type: 'module', id: hit.id, toggle, shift: e.shiftKey, ...startModuleDrag(e, getModule(hit.id)) };
     controls.enabled = false;
   } else if (hit.kind === 'roof') {
     setSelection({ kind: 'roof', id: hit.id });
@@ -1101,21 +1243,33 @@ function moduleTipHtml(id) {
   const t = String(mm === 60 ? hh + 1 : hh).padStart(2, '0') + ':' + String(mm === 60 ? 0 : mm).padStart(2, '0');
   // Modulleistung als DC am Modul: ohne Systemverluste (die stecken nur in den Energiesummen)
   const pr = 1 - (Number(state.site.lossPct) || 0) / 100;
-  const now = lv && pr > 0 ? `<b>${fmt(lv.w / pr)} W DC</b> (max. ${fmt(lv.w0 / pr)} W)` : '–';
+  // Modul: was es bei diesem Licht selbst liefern kann (wa); der gemeinsame Strom zeigt sich nur in der Stringleistung
+  const now = lv && pr > 0 ? `<b>${fmt(lv.wa / pr)} W DC</b> (max. ${fmt(lv.w0 / pr)} W)` : '–';
   const sunDay = lv && lv.dayWh != null ? fmt(lv.dayWh / 1000, 1) + ' kWh' : '–';
-  let day = '–', year = '–', shade = '–';
+  let day = '–', year = '–', shade = '–', mis = 0;
   if (r) {
     const a = sum(r.monthly), a0 = sum(r.monthly0);
     day = fmt(r.monthly[month] / DAYS_IN_MONTH[month], 1) + ' kWh';
     year = fmt(a) + ' kWh';
-    shade = a0 > 0 ? fmt((1 - a / a0) * 100, 1) + ' %' : '–';
+    // Schatten = Verlust, den das Modul auch allein hätte; Stringverlust = zusätzlich durch den gemeinsamen Strom
+    const al = Math.max(a, sum(r.monthlyA || r.monthly));
+    shade = a0 > 0 ? fmt((1 - al / a0) * 100, 1) + ' %' : '–';
+    mis = a0 > 0 ? (al - a) / a0 : 0;
   }
   // Zeilen je nach Modus: „Jetzt“ nur bei Monat + Uhrzeit, „Sonnentag“ nur bei festem Monat
   const e = effView();
   const lines = [`<b>Modul</b>${strOf(m) ? ' · String ' + strOf(m) : ' · Einzeln'} · ${m.orient === 'landscape' ? 'Quer' : 'Hoch'} · ${fmt(Math.round(tilt))}° · ${fmt(Math.round(az))}° (${dir})`];
   if (!e.allYear && !e.allDay) lines.push(`Jetzt (klarer Himmel, ${MONTHS[month]} ${t}): ${now}`);
+  if (!e.allYear && !e.allDay && strOf(m) && lv && pr > 0) {
+    let w = 0, wa = 0, n = 0;
+    for (const q of state.modules) {
+      const l = strOf(q) === strOf(m) ? liveMap.get(q.id) : null;
+      if (l) { w += l.w; wa += l.wa; n++; }
+    }
+    if (n > 1) lines.push(`String ${strOf(m)} (${n} Module): <b>${fmt(w / pr)} W DC</b>${wa - w > 0.01 * wa ? ` (Summe der Module ${fmt(wa / pr)} W)` : ''}`);
+  }
   if (!e.allYear) lines.push(`Sonnentag ${MONTHS[month]}: ${sunDay} · Ø-Tag: ${day}`);
-  lines.push(`Jahr: ${year} · Verschattung: ${shade}`);
+  lines.push(`Jahr: ${year} · Verschattung: ${shade}${mis >= 0.005 ? ` · Stringverlust: ${fmt(mis * 100, 1)} %` : ''}`);
   return lines.join('<br>');
 }
 function runHover() {
@@ -1157,11 +1311,7 @@ function onPointerMove(e) {
   if (drag && down && down.moved) {
     if (drag.type === 'rubber') updateRubber(e);
     else if (drag.type === 'module') {
-      const p = hitSurface(e);
-      if (!p || !drag.p0) return;
-      const dx = p.x - drag.p0.x, dz = p.z - drag.p0.z;
-      for (const s of drag.starts) { s.m.x = s.x + dx; s.m.z = s.z + dz; repose(s.m); }
-      drag.did = true;
+      if (dragModules(e)) drag.did = true;
     } else if (drag.type === 'roof') {
       const p = hitPlane(e, drag.y);
       if (!p) return;
@@ -1177,8 +1327,9 @@ function onPointerMove(e) {
   }
   if (e.target !== canvas || drag) return;
   if (mode === 'placeModule') {
-    const p = hitSurface(e);
-    if (p) updateGhost(p.x, p.z);
+    const h = hitAny(e);
+    const p = h && h.wall ? h.point : hitSurface(e);
+    if (p) updateGhost(p.x, p.z, h && h.wall, p.y);
   } else if (mode === 'fillFace') {
     setHoverFace(pickFace(e));
   } else if (draw) {
@@ -1243,9 +1394,25 @@ canvas.addEventListener('dblclick', () => {
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ---------------------------------------------------------------- Tastatur
+/** Wandmodule je Wand als starre Gruppe um ds (entlang) und dy (Höhe) verschieben */
+function shiftOnWalls(ms, ds, dy) {
+  const groups = new Map();
+  for (const m of ms) {
+    const w = wallOfModule(m), k = w.roofId + '|' + w.o.join() + '|' + w.azimuth;
+    if (!groups.has(k)) groups.set(k, { w, ms: [] });
+    groups.get(k).ms.push(m);
+  }
+  for (const { w, ms: g } of groups.values()) {
+    const s0 = toWall(w, g[0].x, g[0].z).s, y0 = g[0].y;
+    putGroupOnWall(g, w, s0 + ds, y0 + dy, g.map((m) => ({ ds: toWall(w, m.x, m.z).s - s0, dy: m.y - y0, ...moduleDims(m) })));
+  }
+}
 function moveSelection(dx, dz) {
   if (sel.kind === 'modules') {
-    for (const m of selectedModules()) { m.x += dx; m.z += dz; repose(m); }
+    const ms = selectedModules(), onWall = ms.filter((m) => m.mount === 'wall');
+    for (const m of ms) if (m.mount !== 'wall') { m.x += dx; m.z += dz; repose(m); }
+    // An der Wand: Pfeile hoch/runter = Höhe, links/rechts = entlang der Wand (von außen gesehen)
+    shiftOnWalls(onWall, dx, -dz);
   } else if (sel.kind === 'roof') {
     const roof = state.roofs.find((r) => r.id === sel.id);
     if (!roof) return;
@@ -1406,7 +1573,7 @@ function rotateRoof(id, deltaDeg) {
   for (const st of starts) {
     const q = rot(st.x, st.z);
     st.m.x = q[0]; st.m.z = q[1];
-    if (st.m.mount === 'tilted') st.m.azimuth = wrap((Number(st.m.azimuth) || 0) + deltaDeg);
+    if (st.m.mount !== 'flush') st.m.azimuth = wrap((Number(st.m.azimuth) || 0) + deltaDeg);
   }
   rebuildRoofObj(id);
   for (const st of starts) repose(st.m);
@@ -1538,7 +1705,27 @@ const app = {
   selectRoof(id) { if (id == null) { app.clearSelection(); return; } setSelection({ kind: 'roof', id }); R(); },
   clearSelection() { selectNone(); U('showSelection', { kind: 'none' }); R(); },
   updateSelectedModules(p) {
-    for (const m of selectedModules()) { Object.assign(m, p); repose(m); }
+    const ms = selectedModules();
+    if (p.mount === 'wall') {
+      // An die nächste Hauswand hängen (Reihen übereinander)
+      const free = ms.filter((m) => m.mount !== 'wall');
+      if (!free.length) return;
+      const w = nearestWall(allWalls(), free[0].x, free[0].z, free[0].azimuth);
+      if (!w) { U('toast', 'Keine Hauswand vorhanden – zuerst ein Dach anlegen.'); notifySelection(); return; }
+      const it = layoutForWall(w, free.map((m) => ({ x: m.x, z: m.z, ...moduleDims(m) })), 0);
+      putGroupOnWall(free, w, toWall(w, free[0].x, free[0].z).s, 0, it);
+    } else if ('bottom' in p) {
+      // Höhe der Unterkante; mehrere Reihen behalten ihren Abstand
+      const wm = ms.filter((m) => m.mount === 'wall');
+      if (wm.length) shiftOnWalls(wm, 0, p.bottom - Math.min(...wm.map((m) => m.y - moduleDims(m).dv / 2)));
+    } else for (const m of ms) {
+      if (p.mount && m.mount === 'wall') { // von der Wand: davor auf den Boden stellen
+        const w = wallOfModule(m);
+        setOnSurface(m, m.x + w.n[0], m.z + w.n[1]);
+      }
+      Object.assign(m, p);
+      repose(m);
+    }
     if ('string' in p) for (const m of state.modules) applyModuleVisual(m); // Badges aller Module (an/aus)
     changed();
     R();

@@ -25,6 +25,13 @@ export function modulePose(m, moduleType, surface) {
   const portrait = m.orient !== 'landscape';
   const dv = portrait ? moduleType.length : moduleType.width;
   const du = portrait ? moduleType.width : moduleType.length;
+  if (m.mount === 'wall') {
+    // Wandmontage: surface.point = Modulmitte auf der Wandebene, Normale waagrecht nach außen
+    const n = norm(surface.normal), v = up, u = norm(cross(n, v));
+    const center = add(surface.point, mul(n, 0.06));
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([su, sv]) => add(add(center, mul(u, su * du / 2)), mul(v, sv * dv / 2)));
+    return { center, normal: n, u, v, du, dv, tilt: 90, azimuth: azimuthOfNormal(n), corners };
+  }
   const tilted = m.mount === 'tilted';
   const P = surface.point;
   const SN = norm(surface.normal || up);
@@ -74,16 +81,17 @@ export function moduleSamplePoints(pose, orient) {
   const longL = portrait ? pose.dv : pose.du;
   const shortL = portrait ? pose.du : pose.dv;
   const base = add(pose.center, mul(pose.normal, THICK / 2));
-  const points = [], substr = [];
+  const points = [], substr = [], half = []; // half: Hälfte entlang der langen Seite (Halbzellenmodul)
   for (let i = 0; i < 3; i++) {
     const so = ((i + 0.5) / 3 - 0.5) * shortL;
     for (let j = 0; j < 6; j++) {
       const lo = ((j + 0.5) / 6 - 0.5) * longL;
       points.push(add(add(base, mul(shortAx, so)), mul(longAx, lo)));
       substr.push(i);
+      half.push(j < 3 ? 0 : 1);
     }
   }
-  return { points, substr, nSub: 3 };
+  return { points, substr, half, nSub: 3 };
 }
 
 export function moduleTriangles(pose) {

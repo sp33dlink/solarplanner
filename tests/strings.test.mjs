@@ -136,4 +136,28 @@ const ann = (res) => sum(res.map((r) => sum(r.monthly)));
   assert(near(ann(a.results), ann(b.results) * OPTIMIZER_EFF), 'linear: nur Optimiererverlust');
   console.log('OK   (c) runInstant/runInstantMonths Form, linear ohne Stringeinfluss');
 }
+// Halbzellen: halb verschattetes Modul (quer zur langen Seite) liefert allein etwa die Hälfte, Vollzellen fast nichts
+{
+  const half = [], substr = [], points = [];
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 6; j++) { points.push([(j - 2.5) * 0.28, 3, (i - 1) * 0.37]); substr.push(i); half.push(j < 3 ? 0 : 1); }
+  const wall = new Float32Array([0.05, 0, 1, 9, 0, 1, 9, 30, 1, 0.05, 0, 1, 9, 30, 1, 0.05, 30, 1]); // südlich, verdeckt x > 0
+  const run = (model, half) => {
+    const { cache } = runYield({ params: { ...params, model }, occluders: [{ tris: wall }], modules: [{ id: 'h', occ: -1, wp: 400, normal: [0, 1, 0], points, substr, half, nSub: 3, string: null }] });
+    const m = runInstant(cache, 2, 12).modules[0];
+    return m.w / m.w0;
+  };
+  const h = run('bypass', half), f = run('fullcell', half);
+  assert.ok(h > 0.45 && h < 0.7, 'Halbzellen ' + h);
+  assert.ok(f < 0.25, 'Vollzellen ' + f);
+  assert.ok(near(run('bypass', undefined), f), 'ohne Hälften = Vollzelle');
+}
+// Leistung „allein“ (wa): schwächer bestrahltes Modul begrenzt den String, wa zeigt die Leistung ohne String
+{
+  const tilt = (a) => [0, Math.cos(a), Math.sin(a)];
+  const mk = (id, a, string) => ({ id, occ: -1, wp: 400, normal: tilt(a), points: [[0, 3, 0]], substr: [0], nSub: 1, string });
+  const run = (str) => runInstant(runYield({ params, occluders: [], modules: [mk('steil', 1.3, str), mk('f1', 0.26, 'B'), mk('f2', 0.26, 'B'), mk('f3', 0.26, 'B')] }).cache, 11, 12).modules[0];
+  const inB = run('B'), own = run('D');
+  assert.ok(inB.w < 0.85 * inB.w0, 'String begrenzt');
+  assert.ok(near(inB.wa, own.w) && near(own.w, own.wa), 'wa = Leistung im eigenen String');
+}
 console.log('Alle Tests bestanden');

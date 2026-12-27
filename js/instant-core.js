@@ -44,17 +44,18 @@ export function prepareModule(ctx, m, params) {
   sky0 /= SKY_Y_SUM;
   for (let i = 0; i < P; i++) skyP[i] /= SKY_Y_SUM;
   return {
-    id: m.id, normal: m.normal, points: m.points, substr: m.substr, nSub: m.nSub, wp: m.wp, occ: m.occ,
+    id: m.id, normal: m.normal, points: m.points, substr: m.substr, half: m.half || null, nSub: m.nSub, wp: m.wp, occ: m.occ,
     origins, skyP, sky0, refl: params.albedo * (1 - ny) / 2,
     ross: Number.isFinite(m.ross) ? m.ross : ROSS.flush,
-    subMin: new Float64Array(m.nSub), poaP: new Float64Array(P),
+    subMin: new Float64Array(m.nSub), halfMin: new Float64Array(2 * m.nSub), poaP: new Float64Array(P),
   };
 }
 
 /**
  * Ein Zeitschritt für ein Modul: schreibt mittlere POA (verschattet, Mittel aller Messpunkte) nach out[0],
- * unverschattet nach out[1] (W/m²). Bei Modell 'bypass' stehen zusätzlich die Substring-Minima in M.subMin
- * (die schwächste Zelle begrenzt den Strom des Substrings).
+ * unverschattet nach out[1] (W/m²). Außer bei Modell 'linear' steht zusätzlich der Strom je Substring in
+ * M.subMin (als Einstrahlung): 'fullcell' = schwächste Zelle; 'bypass' = Halbzellenmodul (Standard): jeder Substring besteht
+ * aus zwei parallelen Hälften, jede begrenzt durch ihre schwächste Zelle, die Ströme addieren sich (Mittel der Minima).
  * s = Sonnenvektor, G = Globalstrahlung, D = Diffusanteil davon.
  */
 export function moduleStep(ctx, M, s, G, D, model, out) {
@@ -74,7 +75,15 @@ export function moduleStep(ctx, M, s, G, D, model, out) {
     sum += v;
   }
   out[0] = sum / P;
-  if (model === 'bypass') {
+  if (model === 'linear') return;
+  if (M.half && model !== 'fullcell') {
+    const hm = M.halfMin.fill(Infinity);
+    for (let i = 0; i < P; i++) {
+      const k = 2 * M.substr[i] + M.half[i];
+      if (poaP[i] < hm[k]) hm[k] = poaP[i];
+    }
+    for (let k = 0; k < nSub; k++) subMin[k] = (hm[2 * k] + hm[2 * k + 1]) / 2;
+  } else {
     subMin.fill(Infinity);
     for (let i = 0; i < P; i++) {
       const k = M.substr[i];
@@ -133,6 +142,7 @@ export function makeScratch(mods, groups) {
   });
   return {
     out: [0, 0], w: new Float64Array(mods.length), w0: new Float64Array(mods.length),
+    wa: new Float64Array(mods.length), // Leistung, wenn das Modul allein am eigenen MPP liefe (nur Schatten, kein Stringverlust)
     poa: new Float64Array(mods.length), tf: new Float64Array(mods.length),
     g: new Float64Array(maxSub), wt: new Float64Array(maxSub), idx: new Int32Array(maxSub), gs,
   };
@@ -144,7 +154,7 @@ export function makeScratch(mods, groups) {
  */
 export function stepAll(ctx, mods, sc, s, G, D, ta, heat, gamma, pr, model) {
   const n = mods.length, out = sc.out;
-  const bypass = model === 'bypass';
+  const bypass = model !== 'linear';
   for (let i = 0; i < n; i++) {
     const M = mods[i];
     moduleStep(ctx, M, s, G, D, model, out);
@@ -154,7 +164,17 @@ export function stepAll(ctx, mods, sc, s, G, D, ta, heat, gamma, pr, model) {
     sc.w[i] = out[0] / 1000 * M.wp * pr * tf * eff;
     sc.w0[i] = out[1] / 1000 * M.wp * pr * tempFactor(out[1] * heat, ta, M.ross, gamma) * eff;
   }
-  if (!bypass) return;
+  if (!bypass) { sc.wa.set(sc.w); return; }
+  for (let i = 0; i < n; i++) {
+    const M = mods[i], sub = M.subMin, nSub = M.nSub;
+    let p = 0;
+    for (let k = 0; k < nSub; k++) {
+      let c = 0;
+      for (let q = 0; q < nSub; q++) if (sub[q] >= sub[k]) c++;
+      p = Math.max(p, sub[k] * c);
+    }
+    sc.wa[i] = p / 1000 * sc.tf[i] * M.wp / nSub * pr * (M.opt ? OPTIMIZER_EFF : 1);
+  }
   const { g, wt, idx } = sc;
   for (const grp of sc.gs) {
     const mi = grp.mi;
@@ -196,9 +216,9 @@ export function runYield(data, onProgress) {
   const n = prepared.length;
   const pr = 1 - params.lossPct / 100;
   const gamma = gammaOf(params);
-  const results = prepared.map((M) => ({ id: M.id, monthly: [], monthly0: [] }));
+  const results = prepared.map((M) => ({ id: M.id, monthly: [], monthly0: [], monthlyA: [] }));
   months.forEach((mon, mi) => {
-    const E = new Float64Array(n), E0 = new Float64Array(n);
+    const E = new Float64Array(n), E0 = new Float64Array(n), EA = new Float64Array(n);
     const tMean = Number.isFinite(mon.temp) ? mon.temp : TEMP_DE[mi];
     // Der mittlere Tag mischt sonnige und trübe Tage. Die Energie stammt aber überwiegend aus sonnigen
     // Stunden, in denen die Module deutlich wärmer werden. Deshalb wird die Erwärmung mit der Einstrahlung
@@ -207,11 +227,11 @@ export function runYield(data, onProgress) {
     for (const st of mon.steps) {
       const ta = ambientTemp(mi, tMean, st.h);
       stepAll(ctx, prepared, scratch, st.s, st.ghi, st.ghi * mon.diffuse, ta, heat, gamma, pr, params.model);
-      for (let i = 0; i < n; i++) { E[i] += scratch.w[i]; E0[i] += scratch.w0[i]; }
+      for (let i = 0; i < n; i++) { E[i] += scratch.w[i]; E0[i] += scratch.w0[i]; EA[i] += scratch.wa[i]; }
     }
     // W-Summe der Schritte → kWh pro Monat
     const f = mon.dt * mon.days / 1000;
-    for (let i = 0; i < n; i++) { results[i].monthly.push(E[i] * f); results[i].monthly0.push(E0[i] * f); }
+    for (let i = 0; i < n; i++) { results[i].monthly.push(E[i] * f); results[i].monthly0.push(E0[i] * f); results[i].monthlyA.push(EA[i] * f); }
     if (onProgress) onProgress((mi + 1) / 12);
   });
   const cache = { ctx, modules: prepared, groups, scratch, params, temp: profile.temp || TEMP_DE, clearDay: {} };
@@ -271,8 +291,8 @@ export function runInstant(cache, month, hour) {
     stepAll(ctx, modules, sc, s, G, D, ta, 1, gammaOf(params), 1 - params.lossPct / 100, params.model);
   }
   modules.forEach((M, i) => {
-    const w = sunUp ? sc.w[i] : 0, w0 = sunUp ? sc.w0[i] : 0;
-    res.push({ id: M.id, w, w0, dayWh: day.mods[i].dayWh, day0Wh: day.mods[i].day0Wh });
+    const w = sunUp ? sc.w[i] : 0, w0 = sunUp ? sc.w0[i] : 0, wa = sunUp ? sc.wa[i] : 0;
+    res.push({ id: M.id, w, w0, wa, dayWh: day.mods[i].dayWh, day0Wh: day.mods[i].day0Wh });
     totalW += w; total0W += w0;
   });
   return { modules: res, totalW, total0W, dayWh: day.dayWh, day0Wh: day.day0Wh, sky: 'clear' };

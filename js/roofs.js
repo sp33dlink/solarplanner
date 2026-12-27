@@ -1,4 +1,4 @@
-// Dachgeometrie: Flach, Pult, Sattel, Walm, Freiform.
+// Dachgeometrie: Flach, Pult, Sattel, Walm (auch Krüppelwalm), Freiform.
 // roofGeometry ist rein (ohne THREE). Triangulierung/Meshes nutzen THREE.
 import * as THREE from 'three';
 import { DEG, dirFromAzimuth, azimuthOfNormal } from './solar.js';
@@ -124,22 +124,28 @@ export function roofGeometry(roof) {
       wall([hl, 0, hw], [hl, 0, -hw], [hl, yAt(-hw), -hw], [hl, yAt(hw), hw]);
       wall([-hl, 0, -hw], [-hl, 0, hw], [-hl, yAt(hw), hw], [-hl, yAt(-hw), -hw]);
     } else if (type === 'hip') {
-      if (L >= W) {
-        const run = hw, yr = H + run * t;
-        const r0 = -hl + run, r1 = hl - run;
-        polys.push([tw(-hl, H, hw), tw(hl, H, hw), tw(r1, yr, 0), tw(r0, yr, 0)]); // vorne
-        polys.push([tw(hl, H, -hw), tw(-hl, H, -hw), tw(r0, yr, 0), tw(r1, yr, 0)]); // hinten
-        polys.push([tw(hl, H, hw), tw(hl, H, -hw), tw(r1, yr, 0)]); // rechts
-        polys.push([tw(-hl, H, -hw), tw(-hl, H, hw), tw(r0, yr, 0)]); // links
-      } else {
-        const run = hl, yr = H + run * t;
-        const r0 = -hw + run, r1 = hw - run;
-        polys.push([tw(-hl, H, hw), tw(hl, H, hw), tw(0, yr, r1)]); // vorne
-        polys.push([tw(hl, H, -hw), tw(-hl, H, -hw), tw(0, yr, r0)]); // hinten
-        polys.push([tw(hl, H, hw), tw(hl, H, -hw), tw(0, yr, r0), tw(0, yr, r1)]); // rechts
-        polys.push([tw(-hl, H, -hw), tw(-hl, H, hw), tw(0, yr, r1), tw(0, yr, r0)]); // links
+      // Walmdach. hipRun = Walmlänge (waagrecht vom Giebel bis zum Firstende,
+      // gleiche Neigung wie das Hauptdach). Leer oder ≥ halbe Breite = volles Walmdach, kürzer = Krüppelwalm.
+      // Volles Walmdach: First entlang der längeren Seite. Krüppelwalm (Walmlänge < halbe Länge): First immer
+      // entlang „Länge“, damit „Breite“ die Giebelseite bleibt.
+      const hr = num(roof.hipRun, NaN);
+      const along = L >= W || hr < hl;
+      const A = along ? hl : hw, B = along ? hw : hl;
+      const m = (a, y, b) => (along ? tw(a, y, b) : tw(b, y, a));
+      const yr = H + B * t;
+      const r = Math.max(0, Math.min(isFinite(hr) ? hr : B, B, A));
+      const yh = yr - r * t; // Höhe der Walm-Unterkante am Giebel
+      polys.push([m(-A, H, B), m(A, H, B), m(A, yh, r), m(A - r, yr, 0), m(-A + r, yr, 0), m(-A, yh, r)]);
+      polys.push([m(A, H, -B), m(-A, H, -B), m(-A, yh, -r), m(-A + r, yr, 0), m(A - r, yr, 0), m(A, yh, -r)]);
+      if (r > 1e-6) {
+        polys.push([m(A, yh, r), m(A, yh, -r), m(A - r, yr, 0)]);
+        polys.push([m(-A, yh, -r), m(-A, yh, r), m(-A + r, yr, 0)]);
       }
-      rectWalls(H);
+      const wallM = (...pts) => walls.push(pts.map((q) => m(q[0], q[1], q[2])));
+      wallM([-A, 0, B], [A, 0, B], [A, H, B], [-A, H, B]);
+      wallM([A, 0, -B], [-A, 0, -B], [-A, H, -B], [A, H, -B]);
+      wallM([A, 0, B], [A, 0, -B], [A, H, -B], [A, yh, -r], [A, yh, r], [A, H, B]);
+      wallM([-A, 0, -B], [-A, 0, B], [-A, H, B], [-A, yh, r], [-A, yh, -r], [-A, H, -B]);
     } else {
       // gable (Standard)
       const yr = H + hw * t;

@@ -252,7 +252,7 @@ export function initUI(app) {
     numField('Temperaturkoeff.', '%/K', { min: -1, max: 0, step: 0.01 }, s => s.site.tempCoeff, up('tempCoeff'), b);
     b.append(el('div', { class: 'helper', text: 'Datenblatt, typ. −0,30 bis −0,40', title: 'Leistungsverlust je Grad Zelltemperatur über 25 °C. Die Systemverluste enthalten die Temperatur nicht (wie bei PVGIS).' }));
     numField('Albedo', '', { min: 0, max: 1, step: 0.05 }, s => s.site.albedo, up('albedo'), b);
-    const sel = el('select', null, el('option', { value: 'bypass', text: 'Bypass-Dioden' }), el('option', { value: 'linear', text: 'Linear' }));
+    const sel = el('select', null, el('option', { value: 'bypass', text: 'Halbzellen' }), el('option', { value: 'fullcell', text: 'Vollzellen' }), el('option', { value: 'linear', text: 'Linear' }));
     sel.addEventListener('change', () => app.updateSite({ model: sel.value }));
     refreshers.push(s => { sel.value = s.site.model; });
     b.append(el('div', { class: 'row' }, el('label', { text: 'Teilverschattung' }), el('div', { class: 'ctl' }, sel)));
@@ -304,6 +304,10 @@ export function initUI(app) {
     const wid = numField('Breite', 'm', { min: 1, step: 0.1 }, rd('width'), up('width'), b);
     numField('Traufhöhe', 'm', { min: 0, step: 0.1 }, rd('eaveHeight'), up('eaveHeight'), b);
     numField('Neigung', '°', { min: 0, max: 80, step: 1 }, rd('pitch'), up('pitch'), b);
+    // Walmlänge: kürzer als die halbe Breite → Krüppelwalm (gleiche Neigung wie das Hauptdach)
+    const hipFull = s => { const r = roofNow(s) || s.roofDefaults; return Math.min(r.length, r.width) / 2; };
+    const hipF = numField('Walmlänge', 'm', { min: 0, step: 0.1 }, s => rd('hipRun')(s) ?? hipFull(s), up('hipRun'), b);
+    hipF.labelEl.title = 'Waagrecht vom Giebel bis zum Firstende (Draufsicht). Kleiner als die halbe Breite = Krüppelwalm, 0 = Satteldach.';
     const az = numField('Azimut Vorderseite', '°', { min: 0, max: 360, step: 1 }, rd('azimuth'), up('azimuth'), b);
     const helper = el('div', { class: 'helper' });
     b.append(helper);
@@ -338,6 +342,7 @@ export function initUI(app) {
       });
       type.set(t);
       len.row.hidden = wid.row.hidden = free;
+      hipF.row.hidden = t !== 'hip';
       editBox.hidden = !sel;
       createBox.hidden = sel;
       rect.hidden = center.hidden = free;
@@ -548,7 +553,8 @@ export function initUI(app) {
 
   // ---------- Listen ----------
   function roofLabel(r) {
-    const n = ROOF_LABEL[r.type] || r.type;
+    const half = r.type === 'hip' && r.hipRun != null && r.hipRun < Math.min(r.length, r.width) / 2 - 1e-6;
+    const n = half ? (r.hipRun > 0 ? 'Krüppelwalmdach' : 'Satteldach') : (ROOF_LABEL[r.type] || r.type);
     if (r.type === 'free') return `${n} · ${fmt(r.pitch, 0)}°`;
     return `${n} · ${fmt(r.length, 0)}×${fmt(r.width, 0)} m` + (r.type === 'flat' ? '' : ` · ${fmt(r.pitch, 0)}°`);
   }
@@ -579,7 +585,7 @@ export function initUI(app) {
       kpi(fmt(res.kwp, 2), 'kWp', 'Leistung'),
       kpi(fmt(res.annual), 'kWh', 'Jahresertrag', 'hl wide'),
       kpi(fmt(res.specific), 'kWh/kWp', 'Spez. Ertrag'),
-      kpi(fmt(res.loss * (res.loss <= 1 ? 100 : 1), 1), '%', 'Verschattungsverlust'));
+      kpi(fmt(res.loss * (res.loss <= 1 ? 100 : 1), 1), '%', res.mismatch >= 0.0005 ? `Verlust: Schatten\u00a0${fmt((res.loss - res.mismatch) * 100, 1)}\u00a0%, String\u00a0${fmt(res.mismatch * 100, 1)}\u00a0%` : 'Verschattungsverlust'));
     const chart = el('div', { html: chartSVG(res.monthly || [], res.monthly0 || []) });
     const legend = el('div', { class: 'chart-legend', html: '<span><i style="background:var(--accent)"></i>verschattet</span><span><i style="background:rgba(255,255,255,.3)"></i>unverschattet</span>' });
     const rows = MONTHS.map((m, i) => `<tr><td>${m}</td><td>${fmt(res.monthly[i])}</td><td>${fmt(res.monthly0[i])}</td></tr>`).join('');
@@ -645,9 +651,10 @@ export function initUI(app) {
     } else if (sel.kind === 'modules') {
       const ms = sel.modules || [];
       const m0 = ms[0] || {};
-      const flush = m0.mount !== 'tilted';
-      const mount = el('select', null, el('option', { value: 'flush', text: 'Dachparallel' }), el('option', { value: 'tilted', text: 'Aufgeständert' }));
-      mount.value = flush ? 'flush' : 'tilted';
+      const wall = m0.mount === 'wall';
+      const flush = m0.mount !== 'tilted'; // Neigung/Azimut kommen von der Fläche bzw. Wand
+      const mount = el('select', null, el('option', { value: 'flush', text: 'Dachparallel' }), el('option', { value: 'tilted', text: 'Aufgeständert' }), el('option', { value: 'wall', text: 'Wand' }));
+      mount.value = wall ? 'wall' : flush ? 'flush' : 'tilted';
       mount.addEventListener('change', () => app.updateSelectedModules({ mount: mount.value }));
       const kids = [
         el('div', { class: 'row' }, el('label', { text: 'Anzahl' }), el('b', { class: 'sel-badge', text: fmt(ms.length) })),
@@ -655,6 +662,8 @@ export function initUI(app) {
         localNum('Neigung', '°', m0.tilt ?? 0, v => app.updateSelectedModules({ tilt: v }), { min: 0, max: 90, step: 1 }, flush),
         localNum('Azimut', '°', m0.azimuth ?? 180, v => app.updateSelectedModules({ azimuth: v }), { min: 0, max: 360, step: 1 }, flush),
         el('div', { class: 'helper', text: azName(m0.azimuth ?? 180) }),
+        ...(wall ? [localNum('Unterkante', 'm', Math.min(...ms.filter(m => m.mount === 'wall').map(m => m.y - (m.orient === 'landscape' ? get().moduleType.width : get().moduleType.length) / 2)), v => app.updateSelectedModules({ bottom: v }), { min: 0, step: 0.1 }),
+          el('div', { class: 'helper', text: 'Höhe über dem Boden. Ziehen oder Pfeiltasten verschieben an der Wand.' })] : []),
         el('div', { class: 'row' }, el('label', { text: 'Ausrichtung' }), el('div', { class: 'ctl', style: 'width:150px' }, localSeg([['portrait', 'Hoch'], ['landscape', 'Quer']], m0.orient, v => app.updateSelectedModules({ orient: v })))),
       ];
       const strVals = new Set(ms.map(m => m.string || 'A')); // ohne Angabe: String A
@@ -666,7 +675,8 @@ export function initUI(app) {
       kids.push(el('div', { class: 'row' }, el('label', { text: 'String' }), el('div', { class: 'ctl' }, strSel)),
         el('div', { class: 'helper', text: 'Module eines Strings teilen sich den Strom; verschattete Modulteile werden per Bypass-Diode überbrückt.' }));
       if (sel.annual != null) kids.push(el('div', { class: 'row' }, el('label', { text: 'Jahresertrag Auswahl' }), el('b', { text: fmt(sel.annual) + ' kWh' })));
-      if (sel.loss != null) kids.push(el('div', { class: 'row' }, el('label', { text: 'Verschattungsverlust' }), el('b', { text: fmt(sel.loss * (sel.loss <= 1 ? 100 : 1), 1) + ' %' })));
+      if (sel.loss != null) { kids.push(el('div', { class: 'row' }, el('label', { text: 'Verschattungsverlust' }), el('b', { text: fmt((sel.loss - (sel.mismatch || 0)) * 100, 1) + ' %' })));
+        if (sel.mismatch >= 0.0005) kids.push(el('div', { class: 'row' }, el('label', { text: 'Stringverlust' }), el('b', { text: fmt(sel.mismatch * 100, 1) + ' %' }))); }
       kids.push(btn('Löschen', 'danger', () => app.deleteSelection()));
       selEl.replaceChildren(panel(`Auswahl · ${ms.length} Modul${ms.length === 1 ? '' : 'e'}`, ...kids));
     } else if (sel.kind === 'roof') {

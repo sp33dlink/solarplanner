@@ -23,7 +23,7 @@ Dann http://localhost:8080 öffnen. Ein Server ist nötig, weil die Ertragsrechn
      - Die Suche nutzt OpenStreetMap/Nominatim.
    - **Manuell**: Breitengrad, Längengrad und Jahres-Globalstrahlung eingeben. Monatsverteilung und Temperatur folgen dem Mittel Deutschlands. Beim Wechsel von „Adresse“ werden die Werte des gefundenen Orts übernommen; zurück zu „Adresse“ gelten wieder dessen Klimadaten.
 2. **Foto (optional)**: Luftbild/Satellitenbild hochladen (Norden oben), Referenzlinie über eine bekannte Länge ziehen und die Länge in Metern eingeben. Das Bild liegt danach maßstäblich am Boden.
-3. **Dach**: Flach, Sattel, Pult (schräg), Walm oder Freiform. Entweder „In Mitte einfügen“ oder „Grundriss aufziehen“ (3 Klicks: Traufkante, dann Breite). Bei Freiform ein Polygon zeichnen.
+3. **Dach**: Flach, Sattel, Pult (schräg), Walm oder Freiform. Beim Walmdach legt die **Walmlänge** fest, wie weit der Walm waagrecht vom Giebel zum First reicht (gleiche Neigung wie das Hauptdach); kürzer als die halbe Breite ergibt ein Krüppelwalmdach. Entweder „In Mitte einfügen“ oder „Grundriss aufziehen“ (3 Klicks: Traufkante, dann Breite). Bei Freiform ein Polygon zeichnen.
 4. **Module**: Maße und kWp eingeben. Mit „Modul setzen“ (M) einzeln setzen oder mit „Fläche füllen“ (F) eine Dachfläche füllen. Füllen ersetzt die vorhandenen Module dieser Fläche, die neuen bleiben ausgewählt. Solange alle Module einer Fläche ausgewählt sind, füllt jede Änderung an Modulmaßen, Hoch/Quer, Aufständerung oder Abständen die Fläche automatisch neu. Neigung, Azimut, Hoch/Quer und dachparallel/aufgeständert lassen sich pro Auswahl einstellen.
 5. **Verschattung**: Bäume setzen. Andere Hindernisse wie Nachbarhäuser, Gauben oder Kamine bildest du als weitere Dächer ab.
 6. **Sonne & Liveertrag** (schwebendes Panel oben rechts):
@@ -59,6 +59,7 @@ Nach jedem Loslassen der Maus bzw. jeder Änderung wird der Ertrag pro Monat neu
 - Das Mausrad zoomt.
 - Die Griffe ‹ › am linken und rechten Rand der 3D-Ansicht klappen die Seitenleisten ein und aus (der Zustand bleibt gespeichert).
 - Ein Modul, Dach oder Baum ziehen verschiebt das Objekt.
+- **Wand-PV**: Ein Modul auf eine Hauswand ziehen (oder mit „Modul setzen“ auf die Wand klicken, oder unter Auswahl „Montage: Wand“ wählen) hängt es dort senkrecht auf. An der Wand verschieben Ziehen und Pfeiltasten es nach oben/unten und seitlich; die Höhe lässt sich als „Unterkante“ eingeben. Mehrere ausgewählte Module bleiben als Gruppe zusammen. Über den Wandrand hinausziehen nimmt sie wieder ab.
 - Shift+Klick wählt mehrere aus, Shift+Ziehen wählt per Rechteck aus. Entf löscht, R wechselt Hoch/Quer, die Pfeiltasten verschieben, Strg/Cmd+Z macht rückgängig.
 
 ## Rechenmodell (vereinfacht)
@@ -67,13 +68,13 @@ Nach jedem Loslassen der Maus bzw. jeder Änderung wird der Ertrag pro Monat neu
 - **Einstrahlung (Prognose)**: Monatssummen der Globalstrahlung und Diffusanteile aus den Klimadaten des Orts (PVGIS bzw. NASA POWER). Ohne Klimadaten gilt das deutsche Mittelwertprofil, skaliert auf den eingegebenen Jahreswert. Der Tagesverlauf folgt dem Haurwitz-Modell, skaliert auf die Monatssumme.
 - **Einstrahlung (Liveertrag)**: Klarer Himmel nach Haurwitz, ohne Skalierung. Der Diffusanteil hängt von der Sonnenhöhe ab (ca. 12 % bei 60°, 33 % bei 10°).
 - **Verschattung**: Raytracing von 18 Punkten je Modul zur Sonne und über 120 Himmelsrichtungen (Diffus), gegen Dächer, Wände, Hindernisse und andere Module.
-- **Teilverschattung**: Jedes Modul hat 3 Substrings mit Bypass-Diode, und die schwächste Zelle begrenzt den Strom eines Substrings. Alternativ gibt es ein lineares Modell ohne Mismatch.
+- **Teilverschattung**: Gerechnet wird mit **Halbzellenmodulen** (Standard): 3 Substrings mit Bypass-Diode, jeder aus zwei parallelen Hälften. In jeder Hälfte begrenzt die schwächste Zelle den Strom, die Ströme beider Hälften addieren sich. Umschaltbar auf Vollzellen (ohne Hälften) oder ein lineares Modell ohne Mismatch.
 - **Strings**: Standardmäßig hängen alle Module in **String A**. In der Auswahl verteilst du Module auf die Strings A–H oder stellst sie auf „Einzeln (Optimierer)“.
   - Module eines Strings teilen sich den Strom. Verschattete Substrings werden per Diode überbrückt, und der Wechselrichter wählt den besten Arbeitspunkt (globaler MPP).
   - „Einzeln“ rechnet jedes Modul an seinem eigenen MPP, wie mit Optimierern oder Mikro-Wechselrichtern. Dabei gilt ein fester Wandlungsverlust von 1 %.
   - Erst wenn es mehr als eine Verschaltung gibt, tragen die Module farbige Buchstaben und unter „Ergebnis“ erscheint eine Tabelle je String.
   - Nicht modelliert sind das Spannungsfenster des Wechselrichters und ein Tracker, der bei einem schlechteren Arbeitspunkt hängen bleibt.
-- **Tooltip**: Die Momentanleistung steht als DC am Modul, ohne Systemverluste („max.“ = unverschattet). Energien (Tag, Jahr) enthalten die Systemverluste.
+- **Tooltip**: Die Momentanleistung steht als DC am Modul, ohne Systemverluste („max.“ = unverschattet). Sie gilt für das Modul allein, unabhängig vom String; darunter steht die tatsächliche Leistung des ganzen Strings. Beim Jahresertrag sind Verschattung und Stringverlust getrennt ausgewiesen. Energien (Tag, Jahr) enthalten die Systemverluste.
 - **Temperatur**: Zelltemperatur nach Ross = Lufttemperatur + k·Einstrahlung (k = 0,032 K/(W/m²) dachparallel, 0,025 aufgeständert). Die Leistung ändert sich um den Temperaturkoeffizienten (Standard −0,35 %/K) je Grad über bzw. unter 25 °C.
   - Lufttemperatur: Monatsmittel aus den Klimadaten (ohne Daten: Mittel Deutschland) mit Tagesgang (Maximum 15 Uhr).
   - Für die Prognose wird die Erwärmung mit der Einstrahlung sonniger Stunden gerechnet, weil daraus der Großteil der Energie stammt.
