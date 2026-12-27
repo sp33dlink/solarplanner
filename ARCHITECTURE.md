@@ -694,3 +694,8 @@ Grund: Ohne diese Schwellen färbte die tiefe Morgen- und Abendsonne nahezu den 
 
 ## Änderungen v13.6 – Schatten- und Stringverlust getrennt
 - `stepAll` liefert zusätzlich `sc.wa` = Leistung am eigenen MPP des Moduls (ohne gemeinsamen Stringstrom); daraus `monthlyA` (Jahr) und `wa` (Moment). Schattenverlust = 1 − allein/unverschattet, Stringverlust = (allein − tatsächlich)/unverschattet. Tooltip, Auswahl und Ergebnis zeigen beides getrennt.
+
+## Änderungen v13.7 – Versionsanzeige und Neuladen
+- `js/version.js`: `VERSION` (im Repo von Hand pflegen, der Pages-Workflow überschreibt sie mit dem Release-Tag), `latestVersion()` liest `version.js` am Cache vorbei, `refreshCache()` holt Seite, CSS und alle über `localRefs` gefundenen Module/Worker mit `cache: 'reload'`; danach genügt `location.reload()`. Grund: GitHub Pages sendet `max-age=600` je Datei.
+- Neue Module müssen als String-Literal `'./name.js'` importiert werden, sonst werden sie nicht aufgefrischt (`tests/version.test.mjs` prüft das).
+- UI (`#btn-version`): prüft beim Start, bei Rückkehr in den Tab (höchstens alle 5 min) und alle 10 min. Vor dem Neuladen `app.saveLocal()`; passt das Foto nicht in den Speicher, wird nachgefragt.

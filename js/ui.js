@@ -1,4 +1,5 @@
 // Solarplaner 3D – UI (Sidebar, Toolbar, Ergebnisse, Auswahl-Panel)
+import { VERSION, latestVersion, isNewer, refreshCache } from './version.js';
 import { MONTHS, monthColorCSS, shadeColorCSS, declColorCSS } from './solar.js';
 
 const MONTH_FULL = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
@@ -813,6 +814,54 @@ export function initUI(app) {
     refreshers.forEach(f => f(s));
     setLists(s);
   }
+
+  // ---------- Version und Neuladen ----------
+  const verBtn = $('#btn-version');
+  const UPDATED_KEY = 'solarplanner.reloaded';
+  let newest = null, checkedAt = 0, reloading = false;
+  function showVersion() {
+    const upd = newest && isNewer(newest, VERSION);
+    verBtn.hidden = false;
+    verBtn.classList.toggle('new', !!upd);
+    verBtn.textContent = upd ? `v${newest} laden` : `v${VERSION} ↻`;
+    verBtn.title = upd
+      ? `Neue Version verfügbar (du nutzt v${VERSION}). Klicken lädt sie, dein Projekt bleibt erhalten.`
+      : 'Klicken lädt die App frisch vom Server, ohne Browser-Cache. Dein Projekt bleibt erhalten.';
+  }
+  async function checkVersion() {
+    if (reloading || Date.now() - checkedAt < 5 * 60e3) return;
+    checkedAt = Date.now();
+    newest = await latestVersion() || newest;
+    if (!reloading) showVersion();
+  }
+  verBtn.addEventListener('click', async () => {
+    if (reloading) return;
+    reloading = true;
+    verBtn.disabled = true;
+    verBtn.textContent = 'Lade neu…';
+    const stop = (msg) => { reloading = false; verBtn.disabled = false; showVersion(); if (msg) toast(msg); };
+    try { await refreshCache(); } catch (e) {
+      console.warn('Neuladen abgebrochen', e);
+      return stop('Server nicht erreichbar. Die App läuft unverändert weiter.');
+    }
+    // Erst jetzt sichern, damit auch Änderungen während des Ladens erhalten bleiben
+    const saved = app.saveLocal();
+    if (saved !== 'ok') {
+      const what = saved === 'nophoto' ? 'Das Foto ist zu groß für den Browser-Speicher und ginge' : 'Dein Projekt lässt sich im Browser nicht sichern und ginge';
+      if (!await confirmDialog(`${what} beim Neuladen verloren. Sichere das Projekt vorher mit „Speichern“ als Datei.`, { title: 'Trotzdem neu laden?', okLabel: 'Neu laden', danger: true })) return stop();
+    }
+    try { sessionStorage.setItem(UPDATED_KEY, VERSION); } catch (e) { /* nur für die Meldung */ }
+    location.reload();
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
+  setInterval(() => { if (!document.hidden) checkVersion(); }, 10 * 60e3);
+  showVersion();
+  checkVersion();
+  try {
+    const before = sessionStorage.getItem(UPDATED_KEY);
+    sessionStorage.removeItem(UPDATED_KEY);
+    if (before) toast(before === VERSION ? `Neu geladen, v${VERSION}` : `Aktualisiert: v${before} → v${VERSION}`);
+  } catch (e) { /* nur für die Meldung */ }
 
   // Initialzustand
   showResults(null);

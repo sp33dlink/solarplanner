@@ -424,13 +424,17 @@ function scheduleSave() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 400);
 }
+/** Liefert 'ok', 'nophoto' (Foto zu groß für den Speicher) oder 'failed'. */
 function saveNow() {
+  clearTimeout(saveTimer);
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, state }));
+    return 'ok';
   } catch (e) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, state: { ...state, photo: null } }));
-    } catch (e2) { /* ignorieren */ }
+      return 'nophoto';
+    } catch (e2) { return 'failed'; }
   }
 }
 
@@ -1820,6 +1824,8 @@ const app = {
   scrubEnd() { fanScrubEnd(); },
   setCamera,
   undo, redo,
+  /** Autosave sofort schreiben (vor dem Neuladen der Seite). */
+  saveLocal: saveNow,
   save() {
     const blob = new Blob([JSON.stringify({ app: 'solarplanner', version: 1, state }, null, 1)], { type: 'application/json' });
     const a = document.createElement('a');

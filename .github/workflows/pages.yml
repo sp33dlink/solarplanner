@@ -31,9 +31,16 @@ jobs:
         with:
           ref: ${{ steps.tag.outputs.tag }}
       - name: Seite zusammenstellen
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
           mkdir _site
           cp -r index.html css js assets LICENSE _site/
+          # Versionsanzeige = Release-Tag (v0.4 → 0.4)
+          V="${TAG#v}"
+          [[ "$V" =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "Unerwarteter Tag: $TAG"; exit 1; }
+          sed -i "s/^export const VERSION = .*/export const VERSION = '$V';/" _site/js/version.js
+          grep -qxF "export const VERSION = '$V';" _site/js/version.js
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

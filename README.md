@@ -14,6 +14,8 @@ cd ~/solarplanner && python3 serve.py
 
 Dann http://localhost:8080 öffnen. Ein Server ist nötig, weil die Ertragsrechnung in einem Web-Worker läuft. `serve.py` schaltet den Browser-Cache ab, damit nach Änderungen ein normales Neuladen reicht. Three.js wird vom CDN geladen.
 
+**Version und Neuladen:** Oben links steht die laufende Version. Ein Klick darauf lädt die App frisch vom Server, ohne Browser-Cache; das Projekt bleibt erhalten, der Undo-Verlauf nicht. Gibt es eine neuere Version, wird der Knopf orange („v… laden“).
+
 ## Ablauf
 
 1. **Standort & Klima**: zwei Wege.
